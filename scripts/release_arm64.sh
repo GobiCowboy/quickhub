@@ -9,7 +9,7 @@ DERIVED_DATA="$BUILD_DIR/DerivedData"
 APP_PATH="$DERIVED_DATA/Build/Products/Release/QuickHub.app"
 ZIP_PATH="$BUILD_DIR/QuickHub-arm64_app.zip"
 NOTARY_ZIP_PATH="$BUILD_DIR/QuickHub-arm64_app-notary.zip"
-GITHUB_ASSET_NAME="QuickHub-arm64.zip"
+GITHUB_ZIP_PATH="$BUILD_DIR/QuickHub-arm64.zip"
 SIGN_IDENTITY="${SIGN_IDENTITY:-}"
 NOTARY_PROFILE="${NOTARY_PROFILE:-Apple-Notary}"
 PUBLISH_GITHUB_RELEASE="${PUBLISH_GITHUB_RELEASE:-1}"
@@ -61,7 +61,9 @@ fi
 if [ "$PUBLISH_GITHUB_RELEASE" != "0" ]; then
   echo "Uploading zip to GitHub release..."
   if gh release view "$RELEASE_TAG" --repo "$GH_REPOSITORY" >/dev/null 2>&1; then
-    gh release upload "$RELEASE_TAG" "$ZIP_PATH#$GITHUB_ASSET_NAME" --repo "$GH_REPOSITORY" --clobber
+    cp -f "$ZIP_PATH" "$GITHUB_ZIP_PATH"
+    gh release upload "$RELEASE_TAG" "$GITHUB_ZIP_PATH" --repo "$GH_REPOSITORY" --clobber
+    rm -f "$GITHUB_ZIP_PATH"
   else
     echo "GitHub release tag '$RELEASE_TAG' does not exist in '$GH_REPOSITORY'." >&2
     echo "Create the release first, or run with RELEASE_TAG set to an existing tag." >&2
