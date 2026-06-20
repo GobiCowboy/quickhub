@@ -11,6 +11,11 @@ ZIP_PATH="$BUILD_DIR/QuickHub-arm64.zip"
 NOTARY_ZIP_PATH="$BUILD_DIR/QuickHub-arm64-notary.zip"
 SIGN_IDENTITY="${SIGN_IDENTITY:-}"
 NOTARY_PROFILE="${NOTARY_PROFILE:-Apple-Notary}"
+PUBLISH_GITHUB_RELEASE="${PUBLISH_GITHUB_RELEASE:-1}"
+GH_REPOSITORY="${GH_REPOSITORY:-$(git -C "$ROOT_DIR" remote get-url origin | sed -E 's#^git@github.com:##; s#^https://github.com/##; s#\.git$##')}"
+
+APP_VERSION="$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$ROOT_DIR/App/Info.plist")"
+RELEASE_TAG="${RELEASE_TAG:-$APP_VERSION}"
 
 if [ -z "$SIGN_IDENTITY" ]; then
   SIGN_IDENTITY="$(security find-identity -p codesigning -v 2>/dev/null | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -n 1)"
@@ -50,6 +55,17 @@ if [ -n "$NOTARY_PROFILE" ]; then
   echo "Repacking stapled app into final zip..."
   ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$ZIP_PATH"
   rm -f "$NOTARY_ZIP_PATH"
+fi
+
+if [ "$PUBLISH_GITHUB_RELEASE" != "0" ]; then
+  echo "Uploading zip to GitHub release..."
+  if gh release view "$RELEASE_TAG" --repo "$GH_REPOSITORY" >/dev/null 2>&1; then
+    gh release upload "$RELEASE_TAG" "$ZIP_PATH" --repo "$GH_REPOSITORY" --clobber
+  else
+    echo "GitHub release tag '$RELEASE_TAG' does not exist in '$GH_REPOSITORY'." >&2
+    echo "Create the release first, or run with RELEASE_TAG set to an existing tag." >&2
+    exit 1
+  fi
 fi
 
 echo "Release artifact ready:"
