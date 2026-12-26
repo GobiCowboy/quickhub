@@ -15,6 +15,7 @@ struct GeneralSettingsView: View {
     @State private var showUpdateAlert = false
     @State private var showResetConfirmAlert = false
     @State private var showRightClickHelpPopover = false
+    @State private var isHoveringRightClickPill = false
     @State private var pendingVersion: String = ""
     @State private var pendingAssetURL: String = ""
     @State private var downloadProgress: Double = 0
@@ -157,17 +158,52 @@ struct GeneralSettingsView: View {
                                     Spacer()
 
                                     if interceptRightClick && !accessibilityGranted {
-                                        permissionBadge(
-                                            granted: false,
-                                            text: localized("settings.general.perm.status.missing")
-                                        )
+                                        Button(localized("settings.general.perm.action.open")) {
+                                            openSystemPreferences("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+                                        }
+                                        .controlSize(.small)
                                     }
 
-                                    Toggle("", isOn: $interceptRightClick)
-                                        .labelsHidden()
-                                        .onChange(of: interceptRightClick) { _ in
-                                            saveSettings()
+                                    Button {
+                                        withAnimation(.easeInOut(duration: 0.16)) {
+                                            interceptRightClick.toggle()
                                         }
+                                        saveSettings()
+                                    } label: {
+                                        HStack(spacing: 5) {
+                                            Image(systemName: rightClickPillIcon)
+                                                .font(.system(size: 11.5, weight: .semibold))
+                                            Text(rightClickPillText)
+                                                .font(.system(size: 11.5, weight: .medium))
+                                        }
+                                        .foregroundStyle(rightClickPillColor)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 4)
+                                        .background(
+                                            Capsule(style: .continuous)
+                                                .fill(rightClickPillColor.opacity(isHoveringRightClickPill ? 0.22 : 0.13))
+                                        )
+                                        .overlay(
+                                            Capsule(style: .continuous)
+                                                .stroke(rightClickPillColor.opacity(isHoveringRightClickPill ? 0.55 : 0.22), lineWidth: 1)
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                    .onHover { hovering in
+                                        isHoveringRightClickPill = hovering
+                                        if hovering {
+                                            NSCursor.pointingHand.set()
+                                        } else {
+                                            NSCursor.arrow.set()
+                                        }
+                                    }
+                                    .onDisappear {
+                                        if isHoveringRightClickPill {
+                                            isHoveringRightClickPill = false
+                                            NSCursor.arrow.set()
+                                        }
+                                    }
+                                    .help(localized(interceptRightClick ? "settings.general.right_click_pill.disable_hint" : "settings.general.right_click_pill.enable_hint"))
                                 }
                                 .padding(.horizontal, highlightRightClickToggle ? 8 : 0)
                                 .padding(.vertical, highlightRightClickToggle ? 6 : 3)
@@ -480,10 +516,31 @@ struct GeneralSettingsView: View {
         }
     }
 
+    private var rightClickPillIcon: String {
+        if !interceptRightClick {
+            return "xmark.circle.fill"
+        }
+        return accessibilityGranted ? "checkmark.circle.fill" : "exclamationmark.circle.fill"
+    }
+
+    private var rightClickPillText: String {
+        if !interceptRightClick {
+            return localized("settings.general.perm.status.off")
+        }
+        return localized(accessibilityGranted ? "settings.general.perm.status.granted" : "settings.general.perm.status.missing")
+    }
+
+    private var rightClickPillColor: Color {
+        if !interceptRightClick {
+            return .orange
+        }
+        return accessibilityGranted ? .green : .orange
+    }
+
     @ViewBuilder
     private func permissionBadge(granted: Bool, text: String) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+            Image(systemName: granted ? "checkmark.circle.fill" : "xmark.circle.fill")
                 .font(.system(size: 11, weight: .semibold))
             Text(text)
                 .font(.system(size: 11.5, weight: .medium))
