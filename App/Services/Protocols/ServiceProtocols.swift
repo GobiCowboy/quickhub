@@ -61,17 +61,27 @@ protocol BitwardenServiceProtocol {
 // MARK: - 上下文
 
 struct ExecutionContext {
-    var filePath: String?   // 完整文件路径
-    var fileName: String?   // 文件名（不含路径）
-    var directory: String   // 所在目录
+    var filePath: String?       // 完整文件路径（首个选中项）
+    var selectedPaths: [String] // 所有选中的文件/目录路径
+    var fileName: String?       // 文件名（不含路径）
+    var directory: String       // 所在目录
 
-    init(filePath: String? = nil, directory: String = "") {
-        self.filePath = filePath
-        self.fileName = filePath?.components(separatedBy: "/").last
+    init(filePath: String? = nil, selectedPaths: [String] = [], directory: String = "") {
+        let normalizedSelected = selectedPaths.filter { !$0.isEmpty }
+        let resolvedFilePath = (filePath?.isEmpty == false) ? filePath : normalizedSelected.first
+        self.filePath = resolvedFilePath
+        if !normalizedSelected.isEmpty {
+            self.selectedPaths = normalizedSelected
+        } else if let resolvedFilePath {
+            self.selectedPaths = [resolvedFilePath]
+        } else {
+            self.selectedPaths = []
+        }
+        self.fileName = resolvedFilePath.map { URL(fileURLWithPath: $0).lastPathComponent }
         self.directory = directory
 
         // 如果没有提供目录，从文件路径推导
-        if self.directory.isEmpty, let path = filePath {
+        if self.directory.isEmpty, let path = resolvedFilePath {
             self.directory = (path as NSString).deletingLastPathComponent
         }
     }

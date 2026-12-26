@@ -316,6 +316,8 @@
 "app.accessibility.message" = "全局快捷键和右键拦截需要辅助功能权限；读取 Finder 选区还需要允许 QuickHub 控制 Finder。请在系统设置中开启对应权限，返回应用后会自动生效。";
 "app.accessibility.open_settings" = "打开系统设置";
 "app.accessibility.later" = "稍后";
+"app.automation.title" = "需要访达（Finder）自动化权限";
+"app.automation.message" = "QuickHub 需要「自动化」权限以获取访达中选中的文件与当前文件夹路径。请前往「系统设置 → 隐私与安全性 → 自动化」，为 QuickHub 开启「访达」权限。";
 "app.settings.title" = "QuickHub 设置";
 "app.finder.permission_success" = "Finder 权限获取成功";
 "app.finder.permission_failed" = "Finder 权限获取失败: %@";

@@ -164,21 +164,9 @@ struct PopoverView: View {
     private func executeFirstItem() {
         guard let firstItem = filteredGroups.first?.items.first else { return }
 
-        let paths = (NSApp.delegate as? AppDelegate)?.getSavedFinderSelection() ?? []
-        let directory: String
-        if let firstPath = paths.first {
-            var isDir: ObjCBool = false
-            if FileManager.default.fileExists(atPath: firstPath.path, isDirectory: &isDir) {
-                directory = isDir.boolValue ? firstPath.path : firstPath.deletingLastPathComponent().path
-            } else {
-                directory = FinderService.shared.getCurrentDirectory()
-            }
-        } else {
-            directory = FinderService.shared.getCurrentDirectory()
-        }
-        let context = ExecutionContext(
-            filePath: paths.first?.path,
-            directory: directory
+        let context = AppDelegate.shared?.buildExecutionContext() ?? ExecutionContext(
+            filePath: nil,
+            directory: FinderService.shared.getCurrentDirectory()
         )
 
         Task {
@@ -186,7 +174,7 @@ struct PopoverView: View {
                 _ = try await CommandExecutor.shared.execute(firstItem, context: context)
                 onClose?()
             } catch {
-                print(localized("[PopoverView] popover.no_results"))
+                print("[PopoverView] 执行失败: \(error)")
             }
         }
     }

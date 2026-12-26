@@ -57,31 +57,12 @@ struct CommandItemRow: View {
         isExecuting = true
         onClose?()
 
-        // 获取当前 Finder 上下文 - 使用保存的选择，避免面板打开后 Finder 选择改变
+        // 获取当前 Finder 上下文 - 使用统一的上下文解析逻辑
         let selection = AppDelegate.shared?.getSavedFinderSelection() ?? []
-        let firstPath = selection.first?.path
-        let directory: String
-        // Finder 不在前台（桌面手势）→ 直接用桌面
-        if !(AppDelegate.shared?.finderWasActive ?? true) {
-            directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop").path
-        } else if let url = selection.first {
-            var isDir: ObjCBool = false
-            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) {
-                if isDir.boolValue {
-                    directory = url.path
-                } else {
-                    directory = url.deletingLastPathComponent().path
-                }
-            } else {
-                directory = FinderService.shared.getCurrentDirectory()
-            }
-        } else {
-            directory = FinderService.shared.getCurrentDirectory()
-        }
-
-        let context = ExecutionContext(
-            filePath: firstPath,
-            directory: directory
+        let context = AppDelegate.shared?.buildExecutionContext() ?? ExecutionContext(
+            filePath: selection.first?.path,
+            selectedPaths: selection.map(\.path),
+            directory: FinderService.shared.getCurrentDirectory()
         )
 
         print("[CommandItemRow] 执行命令: \(item.name)")

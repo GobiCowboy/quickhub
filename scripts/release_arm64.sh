@@ -3,6 +3,7 @@ set -eu
 
 ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 PROJECT="$ROOT_DIR/RightClickX.xcodeproj"
+ENTITLEMENTS="$ROOT_DIR/App/RightClickX.entitlements"
 SCHEME="RightClickX"
 BUILD_DIR="$ROOT_DIR/build"
 DERIVED_DATA="$BUILD_DIR/DerivedData"
@@ -40,8 +41,14 @@ if [ ! -d "$APP_PATH" ]; then
 fi
 
 echo "Signing exported app..."
-codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_PATH"
+codesign --force --deep --options runtime --timestamp --entitlements "$ENTITLEMENTS" --sign "$SIGN_IDENTITY" "$APP_PATH"
 codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+
+echo "Verifying embedded entitlements..."
+if ! codesign -d --entitlements - --xml "$APP_PATH" 2>/dev/null | grep -q "com.apple.security.automation.apple-events"; then
+  echo "Missing com.apple.security.automation.apple-events entitlement on signed app!" >&2
+  exit 1
+fi
 
 echo "Creating zip..."
 rm -f "$ZIP_PATH" "$NOTARY_ZIP_PATH"
@@ -56,6 +63,8 @@ if [ -n "$NOTARY_PROFILE" ]; then
   echo "Repacking stapled app into final zip..."
   ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$ZIP_PATH"
   rm -f "$NOTARY_ZIP_PATH"
+else
+  mv -f "$NOTARY_ZIP_PATH" "$ZIP_PATH"
 fi
 
 if [ "$PUBLISH_GITHUB_RELEASE" != "0" ]; then

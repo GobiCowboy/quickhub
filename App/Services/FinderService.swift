@@ -1,35 +1,99 @@
 import Foundation
 import AppKit
+import ApplicationServices
+
+enum FinderAutomationPermissionStatus: Equatable {
+    case granted
+    case denied
+    case notDetermined
+    case targetNotRunning
+    case unknown(OSStatus)
+}
 
 /// Finder 交互服务 - 获取当前选中的文件/目录
 class FinderService: FinderServiceProtocol {
     static let shared = FinderService()
 
+    private(set) var lastErrorWasPermissionDenied = false
+    var onAutomationPermissionDenied: (() -> Void)?
+
     private init() {}
 
-    /// 获取当前 Finder 选中的文件和目录
+    /// 检查对 Finder 的自动化（Apple Events）权限状态
+    func automationPermissionStatus(askUserIfNeeded: Bool = false) -> FinderAutomationPermissionStatus {
+        let target = NSAppleEventDescriptor(bundleIdentifier: "com.apple.finder")
+        let status = AEDeterminePermissionToAutomateTarget(
+            target.aeDesc,
+            typeWildCard,
+            typeWildCard,
+            askUserIfNeeded
+        )
+        switch status {
+        case noErr:
+            return .granted
+        case OSStatus(errAEEventNotPermitted):
+            return .denied
+        case OSStatus(errAEEventWouldRequireUserConsent):
+            return .notDetermined
+        case OSStatus(procNotFound):
+            return .targetNotRunning
+        default:
+            return .unknown(status)
+        }
+    }
+
+    /// 获取当前 Finder 选中的文件和目录（无选中项时返回当前 Finder 窗口目录）
     func getSelectedItems() -> [URL] {
-        // 使用更可靠的 AppleScript 获取选中项
-        // 使用 item i of selection 而不是 repeat with anItem in selection
+        // 注意：不要吞掉 -1743（errAEEventNotPermitted），让 Swift 层感知权限拒绝
         let script = """
         tell application "Finder"
-            try
-                set sel to selection
-                if sel is not {} then
-                    set pathList to ""
-                    repeat with i from 1 to (count sel)
+            set sel to selection
+            if sel is not {} then
+                set pathList to ""
+                repeat with i from 1 to (count sel)
+                    try
                         set anItem to item i of sel
                         set pathList to pathList & POSIX path of (anItem as alias) & linefeed
-                    end repeat
-                    return pathList
-                else
-                    -- 没有选中，返回当前窗口路径
+                    on error errMsg number errNum
+                        if errNum is -1743 then error errMsg number errNum
+                    end try
+                end repeat
+                return pathList
+            else if (count of Finder windows) > 0 then
+                try
                     return POSIX path of (target of front Finder window as alias)
-                end if
-            on error errMsg
-                log "FinderService error: " & errMsg
+                on error errMsg number errNum
+                    if errNum is -1743 then error errMsg number errNum
+                    return ""
+                end try
+            else
                 return ""
-            end try
+            end if
+        end tell
+        """
+
+        return executeAppleScript(script: script)
+    }
+
+    /// 仅获取当前 Finder 明确选中的项目（无选中项时返回空数组，不回退到窗口路径）
+    func getExplicitSelection() -> [URL] {
+        let script = """
+        tell application "Finder"
+            set sel to selection
+            if sel is not {} then
+                set pathList to ""
+                repeat with i from 1 to (count sel)
+                    try
+                        set anItem to item i of sel
+                        set pathList to pathList & POSIX path of (anItem as alias) & linefeed
+                    on error errMsg number errNum
+                        if errNum is -1743 then error errMsg number errNum
+                    end try
+                end repeat
+                return pathList
+            else
+                return ""
+            end if
         end tell
         """
 
@@ -38,6 +102,7 @@ class FinderService: FinderServiceProtocol {
 
     /// 执行 AppleScript 并解析结果
     private func executeAppleScript(script: String) -> [URL] {
+        lastErrorWasPermissionDenied = false
         var error: NSDictionary?
         guard let appleScript = NSAppleScript(source: script) else {
             print("[FinderService] NSAppleScript 创建失败")
@@ -47,7 +112,7 @@ class FinderService: FinderServiceProtocol {
         let result = appleScript.executeAndReturnError(&error)
 
         if let error = error {
-            print("[FinderService] AppleScript 执行错误: \(error)")
+            handleAppleScriptError(error, context: "executeAppleScript")
             return []
         }
 
@@ -55,6 +120,17 @@ class FinderService: FinderServiceProtocol {
 
         print("[FinderService] 解析后路径数量: \(paths.count)")
         return paths
+    }
+
+    private func handleAppleScriptError(_ error: NSDictionary, context: String) {
+        print("[FinderService] \(context) AppleScript 错误: \(error)")
+        if let errorNumber = error[NSAppleScript.errorNumber] as? Int,
+           errorNumber == Int(errAEEventNotPermitted) {
+            lastErrorWasPermissionDenied = true
+            DispatchQueue.main.async { [weak self] in
+                self?.onAutomationPermissionDenied?()
+            }
+        }
     }
 
     private func parsePaths(from result: NSAppleEventDescriptor) -> [URL] {
@@ -109,7 +185,7 @@ class FinderService: FinderServiceProtocol {
         }
 
         // 如果没有选中，返回当前 Finder 窗口路径
-        if let finderDir = getFinderCurrentDirectory(), !finderDir.isEmpty {
+        if let finderDir = getFrontFinderWindowDirectory(), !finderDir.isEmpty {
             print("[FinderService] 无选中项，使用 Finder 窗口路径: \(finderDir)")
             return finderDir
         }
@@ -123,50 +199,66 @@ class FinderService: FinderServiceProtocol {
     }
 
     /// 获取当前 Finder 窗口的路径
-    private func getFinderCurrentDirectory() -> String? {
+    func getFrontFinderWindowDirectory() -> String? {
+        lastErrorWasPermissionDenied = false
         let script = """
         tell application "Finder"
-            try
-                return POSIX path of (target of front Finder window as alias)
-            on error errMsg
-                log "getFinderCurrentDirectory error: " & errMsg
+            if (count of Finder windows) > 0 then
+                try
+                    return POSIX path of (target of front Finder window as alias)
+                on error errMsg number errNum
+                    if errNum is -1743 then error errMsg number errNum
+                    return ""
+                end try
+            else
                 return ""
-            end try
+            end if
         end tell
         """
 
         var error: NSDictionary?
         guard let appleScript = NSAppleScript(source: script) else {
-            print("[FinderService] getFinderCurrentDirectory NSAppleScript 创建失败")
+            print("[FinderService] getFrontFinderWindowDirectory NSAppleScript 创建失败")
             return nil
         }
 
         let result = appleScript.executeAndReturnError(&error)
         if let error = error {
-            print("[FinderService] getFinderCurrentDirectory AppleScript 错误: \(error)")
+            handleAppleScriptError(error, context: "getFrontFinderWindowDirectory")
             return nil
         }
-        let path = result.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
-        print("[FinderService] getFinderCurrentDirectory 返回: \(path ?? "nil")")
-        return path
+        let rawPath = result.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let rawPath, !rawPath.isEmpty else {
+            return nil
+        }
+        let normalized = URL(fileURLWithPath: rawPath).path
+        print("[FinderService] getFrontFinderWindowDirectory 返回: \(normalized)")
+        return normalized
     }
 
     /// 检查当前 Finder 窗口是否在废纸篓目录
     func isFinderInTrash() -> Bool {
         let script = """
         tell application "Finder"
-            try
-                set currentTarget to target of front Finder window
-                return (POSIX path of (currentTarget as alias)) contains "/.Trash"
-            on error
+            if (count of Finder windows) > 0 then
+                try
+                    set currentTarget to target of front Finder window
+                    return (POSIX path of (currentTarget as alias)) contains "/.Trash"
+                on error
+                    return false
+                end try
+            else
                 return false
-            end try
+            end if
         end tell
         """
 
         var error: NSDictionary?
         guard let appleScript = NSAppleScript(source: script) else { return false }
         let result = appleScript.executeAndReturnError(&error)
+        if error != nil {
+            return false
+        }
         return result.booleanValue
     }
 

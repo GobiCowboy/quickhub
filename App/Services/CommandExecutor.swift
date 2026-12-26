@@ -23,7 +23,9 @@ class CommandExecutor: CommandExecutorProtocol {
         case .shell:
             return try await executeShell(item, context: context)
         case .copyPath:
-            return executeCopyPath(context)
+            return await MainActor.run {
+                executeCopyPath(context)
+            }
         case .createFile:
             return try await executeCreateFile(item, context: context)
         case .createFolder:
@@ -65,6 +67,12 @@ class CommandExecutor: CommandExecutorProtocol {
             return ExecutionResult(success: true, output: localized("executor.file_info_shown"))
         }
 
+        if isInternalCopyPathCommand(item: item, command: command) {
+            return await MainActor.run {
+                executeCopyPath(context)
+            }
+        }
+
         // 处理旧版的带有 bug 的 AppleScript 终端启动代码，强制升级为原生更快的 open -a 指令
         var processedCommand = command
         if processedCommand.hasPrefix("osascript") {
@@ -87,23 +95,130 @@ class CommandExecutor: CommandExecutorProtocol {
     }
 
     private func executeCopyPath(_ context: ExecutionContext) -> ExecutionResult {
-        guard let filePath = context.filePath else {
+        let paths: [String]
+        if !context.selectedPaths.isEmpty {
+            paths = context.selectedPaths
+        } else if let filePath = context.filePath, !filePath.isEmpty {
+            paths = [filePath]
+        } else if !context.directory.isEmpty {
+            paths = [context.directory]
+        } else {
             return ExecutionResult(success: false, output: localized("executor.path_empty"))
         }
 
+        let copiedText = paths.joined(separator: "\n")
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(filePath, forType: .string)
-        print("[CommandExecutor] 复制路径到剪贴板: \(filePath)")
-        return ExecutionResult(success: true, output: localized("executor.copied", with: filePath))
+        pasteboard.setString(copiedText, forType: .string)
+        print("[CommandExecutor] 复制路径到剪贴板: \(copiedText)")
+        return ExecutionResult(success: true, output: localized("executor.copied", with: copiedText))
     }
 
-    private func expandCommand(_ command: String, context: ExecutionContext) -> String {
-        var result = command
-        result = result.replacingOccurrences(of: "{path}", with: context.filePath ?? "")
-        result = result.replacingOccurrences(of: "{dir}", with: context.directory)
-        result = result.replacingOccurrences(of: "{filename}", with: context.fileName ?? "")
-        return result
+    func expandCommand(_ command: String, context: ExecutionContext) -> String {
+        let effectivePath = (context.filePath?.isEmpty == false) ? context.filePath! : context.directory
+        let effectiveFileName = context.fileName ?? URL(fileURLWithPath: effectivePath).lastPathComponent
+        let replacements: [(token: String, value: String)] = [
+            ("{path}", effectivePath),
+            ("{dir}", context.directory),
+            ("{filename}", effectiveFileName)
+        ]
+
+        enum QuoteState {
+            case none
+            case single
+            case double
+        }
+
+        var quoteStack: [QuoteState] = [.none]
+        var output = ""
+        var index = command.startIndex
+
+        while index < command.endIndex {
+            let currentQuote = quoteStack.last ?? .none
+
+            if let match = replacements.first(where: { command[index...].hasPrefix($0.token) }) {
+                switch currentQuote {
+                case .single:
+                    output.append(escapeForSingleQuotedShell(match.value))
+                case .double:
+                    output.append(escapeForDoubleQuotedShell(match.value))
+                case .none:
+                    output.append("'\(escapeForSingleQuotedShell(match.value))'")
+                }
+                index = command.index(index, offsetBy: match.token.count)
+                continue
+            }
+
+            let ch = command[index]
+
+            if currentQuote == .single {
+                output.append(ch)
+                if ch == "'" {
+                    quoteStack[quoteStack.count - 1] = .none
+                }
+                index = command.index(after: index)
+                continue
+            }
+
+            if ch == "\\" {
+                output.append(ch)
+                let next = command.index(after: index)
+                if next < command.endIndex {
+                    output.append(command[next])
+                    index = command.index(after: next)
+                } else {
+                    index = next
+                }
+                continue
+            }
+
+            if ch == "$", command[index...].hasPrefix("$(") {
+                output.append("$(")
+                quoteStack.append(.none)
+                index = command.index(index, offsetBy: 2)
+                continue
+            }
+
+            if ch == ")", currentQuote == .none, quoteStack.count > 1 {
+                output.append(ch)
+                quoteStack.removeLast()
+                index = command.index(after: index)
+                continue
+            }
+
+            if currentQuote == .double {
+                output.append(ch)
+                if ch == "\"" {
+                    quoteStack[quoteStack.count - 1] = .none
+                }
+                index = command.index(after: index)
+                continue
+            }
+
+            // currentQuote == .none
+            output.append(ch)
+            if ch == "'" {
+                quoteStack[quoteStack.count - 1] = .single
+            } else if ch == "\"" {
+                quoteStack[quoteStack.count - 1] = .double
+            }
+            index = command.index(after: index)
+        }
+
+        return output
+    }
+
+    private func escapeForSingleQuotedShell(_ value: String) -> String {
+        value.replacingOccurrences(of: "'", with: "'\\''")
+    }
+
+    private func escapeForDoubleQuotedShell(_ value: String) -> String {
+        var escaped = value
+        escaped = escaped.replacingOccurrences(of: "\\", with: "\\\\")
+        escaped = escaped.replacingOccurrences(of: "\"", with: "\\\"")
+        escaped = escaped.replacingOccurrences(of: "$", with: "\\$")
+        escaped = escaped.replacingOccurrences(of: "`", with: "\\`")
+        return escaped
     }
 
     private func executeSilently(_ command: String) async throws -> ExecutionResult {
@@ -618,6 +733,17 @@ private class SharePickerDelegate: NSObject, NSSharingServicePickerDelegate {
 
 private func isInternalFileInfoCommand(_ command: String) -> Bool {
     command == InternalShellCommand.fileInfo || command.contains("/usr/local/bin/getinfo")
+}
+
+private func isInternalCopyPathCommand(item: CommandItem, command: String) -> Bool {
+    let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed == InternalShellCommand.copyPath {
+        return true
+    }
+    if trimmed == "echo -n '{path}' | pbcopy" || trimmed == "printf '%s' '{path}' | pbcopy" {
+        return true
+    }
+    return item.name == "shell.copy_path" && trimmed.contains("pbcopy")
 }
 
 private struct FileInfoRecord: Identifiable {

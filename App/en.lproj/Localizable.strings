@@ -316,6 +316,8 @@
 "app.accessibility.message" = "Global shortcuts and right-click interception require Accessibility permission; reading Finder selection also requires allowing QuickHub to control Finder. Please enable the relevant permissions in System Settings and return to the app to apply them automatically.";
 "app.accessibility.open_settings" = "Open System Settings";
 "app.accessibility.later" = "Later";
+"app.automation.title" = "Finder Automation Permission Required";
+"app.automation.message" = "QuickHub needs Automation permission to read the selected files and current folder from Finder. Please enable Finder under Privacy & Security → Automation for QuickHub.";
 "app.settings.title" = "QuickHub Settings";
 "app.finder.permission_success" = "Finder permission acquired";
 "app.finder.permission_failed" = "Failed to get Finder permission: %@";

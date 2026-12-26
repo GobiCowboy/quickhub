@@ -84,6 +84,7 @@ enum AppAvailability {
 
 enum InternalShellCommand {
     static let fileInfo = "__internal.file_info__"
+    static let copyPath = "__internal.copy_path__"
 }
 
 extension ShellPreset {

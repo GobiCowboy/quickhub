@@ -35,15 +35,12 @@ fileprivate func rightClickEventTapCallback(
         return Unmanaged.passUnretained(event)
     }
 
-    guard appDelegate.shouldInterceptRightClick(at: event.location) else {
+    guard let target = appDelegate.evaluateRightClickTarget(at: event.location) else {
         return Unmanaged.passUnretained(event)
     }
 
-    // 用 Accessibility API 判断是否点击在桌面表面
-    let clickedOnDesktop = appDelegate.isClickOnDesktopSurface(at: event.location)
-
     DispatchQueue.main.async {
-        appDelegate.handleInterceptedRightClick(clickedOnDesktop: clickedOnDesktop)
+        appDelegate.handleInterceptedRightClick(target: target)
     }
 
     return nil
@@ -85,16 +82,71 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     fileprivate var rightClickEventTap: CFMachPort?
     private var rightClickRunLoopSource: CFRunLoopSource?
     private var welcomeWindow: NSWindow?
+    fileprivate struct RightClickTarget {
+        let clickedOnDesktop: Bool
+        let itemURL: URL?
+        let windowDirectoryURL: URL?
+    }
+
     private var accessibilityAlertShown = false
     private var accessibilityPromptPresentedThisLaunch = false
+    private var automationAlertShownThisLaunch = false
     private var lastAccessibilityTrustedState = false
-    // 保存当前 Finder 选中项，在面板打开时获取
+    // 保存当前 Finder 选中项与上下文，在面板打开时获取
     private var currentFinderSelection: [URL] = []
-    private(set) var finderWasActive = false
+    private(set) var targetIsDesktop = false
+    private var rightClickedItemURL: URL?
+    private var rightClickedWindowDirectory: String?
 
     // 提供给外部访问保存的 Finder 选择
     func getSavedFinderSelection() -> [URL] {
         return currentFinderSelection
+    }
+
+    /// 统一构建命令执行上下文（鼠标点击和搜索回车共用）
+    func buildExecutionContext() -> ExecutionContext {
+        let desktop = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Desktop")
+            .path
+        let selection = currentFinderSelection
+
+        if targetIsDesktop {
+            if let first = selection.first {
+                var isDir: ObjCBool = false
+                let exists = FileManager.default.fileExists(atPath: first.path, isDirectory: &isDir)
+                let directory = (exists && isDir.boolValue) ? first.path : first.deletingLastPathComponent().path
+                return ExecutionContext(
+                    filePath: first.path,
+                    selectedPaths: selection.map(\.path),
+                    directory: directory
+                )
+            }
+            return ExecutionContext(filePath: nil, selectedPaths: [], directory: desktop)
+        }
+
+        if let first = selection.first {
+            var isDir: ObjCBool = false
+            let directory: String
+            if FileManager.default.fileExists(atPath: first.path, isDirectory: &isDir) {
+                directory = isDir.boolValue ? first.path : first.deletingLastPathComponent().path
+            } else if let windowDir = rightClickedWindowDirectory, !windowDir.isEmpty {
+                directory = windowDir
+            } else {
+                directory = FinderService.shared.getCurrentDirectory()
+            }
+            return ExecutionContext(
+                filePath: first.path,
+                selectedPaths: selection.map(\.path),
+                directory: directory
+            )
+        }
+
+        if let windowDir = rightClickedWindowDirectory, !windowDir.isEmpty {
+            return ExecutionContext(filePath: nil, selectedPaths: [], directory: windowDir)
+        }
+
+        let fallbackDir = FinderService.shared.getCurrentDirectory()
+        return ExecutionContext(filePath: nil, selectedPaths: [], directory: fallbackDir)
     }
 
     // 调试方法：打印 Finder 选择（使用 F6 触发）
@@ -122,6 +174,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // 初始化存储服务
         _ = StorageService.shared
         lastAccessibilityTrustedState = AXIsProcessTrusted()
+
+        FinderService.shared.onAutomationPermissionDenied = { [weak self] in
+            self?.showAutomationPermissionAlertOnce()
+        }
 
         // 提供标准编辑菜单，保证文本框里 ⌘V / ⌘C / ⌘A 等快捷键可用。
         setupEditMenu()
@@ -289,6 +345,25 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         accessibilityAlertShown = false
     }
 
+    private func showAutomationPermissionAlertOnce() {
+        guard !automationAlertShownThisLaunch else { return }
+        automationAlertShownThisLaunch = true
+
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = localized("app.automation.title")
+        alert.informativeText = localized("app.automation.message")
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: localized("app.accessibility.open_settings"))
+        alert.addButton(withTitle: localized("app.accessibility.later"))
+
+        if alert.runModal() == .alertFirstButtonReturn {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
+                NSWorkspace.shared.open(url)
+            }
+        }
+    }
+
     private func schedulePostLaunchAccessibilityRefresh() {
         for delay in [0.35, 1.0, 2.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
@@ -307,6 +382,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         lastAccessibilityTrustedState = trusted
         print("[AppDelegate] 刷新辅助功能依赖: \(reason), trusted=\(trusted)")
+
+        if automationAlertShownThisLaunch,
+           FinderService.shared.automationPermissionStatus(askUserIfNeeded: false) == .granted {
+            automationAlertShownThisLaunch = false
+        }
 
         setupGlobalHotKey()
         setupRightClickInterceptor()
@@ -434,11 +514,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
 
-            // 同步获取 Finder 选择
-            let selection = self?.syncGetFinderSelection() ?? []
-
             DispatchQueue.main.async {
-                self?.currentFinderSelection = selection
                 self?.togglePanelFromHotkey()
             }
         }
@@ -503,37 +579,50 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    fileprivate func shouldInterceptRightClick(at point: CGPoint) -> Bool {
-        // 先用快速的 accessibility API 判断
-        if isClickOnDesktopSurface(at: point) {
-            return true
-        }
-        // 仅在 Finder 前台时才检查废纸篓（AppleScript 较慢，避免影响其他应用）
-        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" {
-            if FinderService.shared.isFinderInTrash() {
-                return false
-            }
-        }
-        return isPointOnFinderManagedSurface(at: point)
-    }
-
-    private func isPointOnFinderManagedSurface(at point: CGPoint) -> Bool {
-        guard NSScreen.screens.contains(where: { $0.visibleFrame.contains(point) }) else {
+    fileprivate func evaluateRightClickTarget(at point: CGPoint) -> RightClickTarget? {
+        let cocoaLoc = cocoaPoint(fromCGPoint: point)
+        guard NSScreen.screens.contains(where: { $0.visibleFrame.contains(cocoaLoc) }) else {
             logger.debug("Right click point \(point.debugDescription, privacy: .public) is outside visible screen frame")
-            return false
+            return nil
         }
 
         if let accessibilityHit = accessibilityHitUnderCursor(at: point) {
             if accessibilityHit.shouldIntercept {
+                if !accessibilityHit.isDesktopSurface {
+                    if let windowDir = accessibilityHit.windowDirectoryURL?.path,
+                       windowDir.contains("/.Trash") {
+                        return nil
+                    }
+                    if accessibilityHit.windowDirectoryURL == nil,
+                       NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder",
+                       FinderService.shared.isFinderInTrash() {
+                        return nil
+                    }
+                }
+
                 logger.debug(
-                    "Right click accessibility hit owner=\(accessibilityHit.owner, privacy: .public) role=\(accessibilityHit.role, privacy: .public) subrole=\(accessibilityHit.subrole, privacy: .public) title=\(accessibilityHit.title, privacy: .public) description=\(accessibilityHit.description, privacy: .public) point=\(point.debugDescription, privacy: .public) handle=true"
+                    "Right click accessibility hit owner=\(accessibilityHit.owner, privacy: .public) role=\(accessibilityHit.role, privacy: .public) subrole=\(accessibilityHit.subrole, privacy: .public) desktop=\(accessibilityHit.isDesktopSurface, privacy: .public) item=\(accessibilityHit.itemURL?.path ?? "nil", privacy: .public) windowDir=\(accessibilityHit.windowDirectoryURL?.path ?? "nil", privacy: .public) handle=true"
                 )
-                return true
+                return RightClickTarget(
+                    clickedOnDesktop: accessibilityHit.isDesktopSurface,
+                    itemURL: accessibilityHit.itemURL,
+                    windowDirectoryURL: accessibilityHit.windowDirectoryURL
+                )
             }
 
+            let normalizedOwner = accessibilityHit.owner.lowercased()
+            let mayBeDesktopOverlay =
+                normalizedOwner.isEmpty ||
+                normalizedOwner.contains("dock") ||
+                normalizedOwner.contains("window")
+
             logger.debug(
-                "Right click accessibility hit owner=\(accessibilityHit.owner, privacy: .public) role=\(accessibilityHit.role, privacy: .public) subrole=\(accessibilityHit.subrole, privacy: .public) title=\(accessibilityHit.title, privacy: .public) description=\(accessibilityHit.description, privacy: .public) point=\(point.debugDescription, privacy: .public) handle=false"
+                "Right click accessibility hit owner=\(accessibilityHit.owner, privacy: .public) role=\(accessibilityHit.role, privacy: .public) subrole=\(accessibilityHit.subrole, privacy: .public) handle=false"
             )
+
+            if !mayBeDesktopOverlay {
+                return nil
+            }
         } else {
             logger.debug("Right click accessibility hit not available for point \(point.debugDescription, privacy: .public)")
         }
@@ -541,7 +630,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let options: CGWindowListOption = [.optionOnScreenOnly]
         guard let windowList = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
             logger.debug("Right click point \(point.debugDescription, privacy: .public) could not query window list")
-            return false
+            return nil
         }
 
         for window in windowList {
@@ -555,20 +644,43 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 let windowName = window[kCGWindowName as String] as? String ?? ""
                 let layer = window[kCGWindowLayer as String] as? Int ?? -1
 
-                let shouldHandleDesktop =
-                    ownerName == "Finder" ||
-                    (ownerName == "Dock" && windowName.localizedCaseInsensitiveContains("Desktop")) ||
-                    (ownerName == "Window Server" && windowName.localizedCaseInsensitiveContains("Desktop"))
+                let isDesktopWindow =
+                    (ownerName == "Dock" && (windowName.localizedCaseInsensitiveContains("Desktop") || windowName.contains("桌面"))) ||
+                    (ownerName == "Window Server" && (windowName.localizedCaseInsensitiveContains("Desktop") || windowName.contains("桌面"))) ||
+                    (ownerName == "Finder" && layer < 0)
+
+                let shouldHandle = ownerName == "Finder" || isDesktopWindow
 
                 logger.debug(
-                    "Right click hit window owner=\(ownerName, privacy: .public) name=\(windowName, privacy: .public) layer=\(layer, privacy: .public) point=\(point.debugDescription, privacy: .public) handle=\(shouldHandleDesktop, privacy: .public)"
+                    "Right click hit window owner=\(ownerName, privacy: .public) name=\(windowName, privacy: .public) layer=\(layer, privacy: .public) point=\(point.debugDescription, privacy: .public) handle=\(shouldHandle, privacy: .public)"
                 )
-                return shouldHandleDesktop
+
+                guard shouldHandle else { return nil }
+
+                if !isDesktopWindow,
+                   NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder",
+                   FinderService.shared.isFinderInTrash() {
+                    return nil
+                }
+
+                return RightClickTarget(
+                    clickedOnDesktop: isDesktopWindow,
+                    itemURL: nil,
+                    windowDirectoryURL: nil
+                )
             }
         }
 
         logger.debug("Right click point \(point.debugDescription, privacy: .public) did not hit any on-screen window")
-        return false
+        return nil
+    }
+
+    private func cocoaPoint(fromCGPoint cgPoint: CGPoint) -> NSPoint {
+        let primaryHeight =
+            NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height ??
+            NSScreen.screens.first?.frame.height ??
+            0
+        return NSPoint(x: cgPoint.x, y: primaryHeight - cgPoint.y)
     }
 
     private struct AccessibilityHit {
@@ -577,6 +689,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let subrole: String
         let title: String
         let description: String
+        let isDesktopSurface: Bool
+        let itemURL: URL?
+        let windowDirectoryURL: URL?
         let shouldIntercept: Bool
     }
 
@@ -595,20 +710,64 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let description = accessibilityStringValue(for: kAXDescriptionAttribute as CFString, element: element) ?? ""
 
         let normalizedOwner = owner.lowercased()
-        let normalizedRole = role.lowercased()
-        let normalizedSubrole = subrole.lowercased()
-        let normalizedTitle = title.lowercased()
-        let normalizedDescription = description.lowercased()
+        let isFinderOwner = normalizedOwner.contains("finder")
 
-        let isDesktopSurface =
-            normalizedRole.contains("desktop") ||
-            normalizedSubrole.contains("desktop") ||
-            normalizedTitle.contains("desktop") ||
-            normalizedDescription.contains("desktop")
+        // 向上遍历父级，判断是标准 Finder 窗口还是桌面，并提取窗口目录（AXDocument）与鼠标下项目（AXURL）
+        var isInsideStandardWindow = false
+        var sawDesktopMarker = matchesDesktopMarker(role: role, subrole: subrole, title: title, description: description)
+        var itemURL: URL?
+        var windowDirectoryURL: URL?
 
-        let shouldIntercept =
-            normalizedOwner.contains("finder") ||
-            isDesktopSurface
+        if isFinderOwner {
+            itemURL = accessibilityFileURLValue(for: kAXURLAttribute as CFString, element: element)
+        }
+
+        if let axWindow = accessibilityElementValue(for: kAXWindowAttribute as CFString, element: element) {
+            let winSubrole = accessibilityStringValue(for: kAXSubroleAttribute as CFString, element: axWindow) ?? ""
+            if winSubrole == "AXStandardWindow" {
+                isInsideStandardWindow = true
+            }
+            if isFinderOwner {
+                windowDirectoryURL = accessibilityDirectoryURL(fromWindow: axWindow)
+            }
+        }
+
+        var current: AXUIElement = element
+        for depth in 0..<12 {
+            guard let parent = accessibilityElementValue(for: kAXParentAttribute as CFString, element: current) else {
+                break
+            }
+            let pRole = accessibilityStringValue(for: kAXRoleAttribute as CFString, element: parent) ?? ""
+            let pSubrole = accessibilityStringValue(for: kAXSubroleAttribute as CFString, element: parent) ?? ""
+            let pTitle = accessibilityStringValue(for: kAXTitleAttribute as CFString, element: parent) ?? ""
+            let pDesc = accessibilityStringValue(for: kAXDescriptionAttribute as CFString, element: parent) ?? ""
+
+            if pRole == "AXWindow" {
+                if pSubrole == "AXStandardWindow" {
+                    isInsideStandardWindow = true
+                }
+                if isFinderOwner, windowDirectoryURL == nil {
+                    windowDirectoryURL = accessibilityDirectoryURL(fromWindow: parent)
+                }
+                break
+            }
+
+            if isFinderOwner, itemURL == nil, depth < 2,
+               !["AXScrollArea", "AXOutline", "AXBrowser", "AXList", "AXSplitGroup"].contains(pRole) {
+                itemURL = accessibilityFileURLValue(for: kAXURLAttribute as CFString, element: parent)
+            }
+
+            if matchesDesktopMarker(role: pRole, subrole: pSubrole, title: pTitle, description: pDesc) {
+                sawDesktopMarker = true
+            }
+
+            current = parent
+        }
+
+        // 只有在非标准 Finder 窗口内命中桌面标记时，才判定为桌面表面（避免把标题为“桌面/Desktop”的普通 Finder 窗口误判为桌面）
+        let isDesktopSurface = !isInsideStandardWindow && sawDesktopMarker
+
+        let shouldIntercept = isFinderOwner || isDesktopSurface
 
         return AccessibilityHit(
             owner: owner,
@@ -616,8 +775,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             subrole: subrole,
             title: title,
             description: description,
+            isDesktopSurface: isDesktopSurface,
+            itemURL: itemURL,
+            windowDirectoryURL: windowDirectoryURL,
             shouldIntercept: shouldIntercept
         )
+    }
+
+    private func matchesDesktopMarker(role: String, subrole: String, title: String, description: String) -> Bool {
+        let fields = [role, subrole, title, description]
+        for field in fields {
+            let lower = field.lowercased()
+            if lower.contains("desktop") || field.contains("桌面") {
+                return true
+            }
+        }
+        return false
     }
 
     private func accessibilityOwner(for element: AXUIElement) -> String {
@@ -645,6 +818,42 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return value as? String
     }
 
+    private func accessibilityElementValue(for attribute: CFString, element: AXUIElement) -> AXUIElement? {
+        var value: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(element, attribute, &value)
+        guard status == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() else {
+            return nil
+        }
+        return (value as! AXUIElement)
+    }
+
+    private func accessibilityFileURLValue(for attribute: CFString, element: AXUIElement) -> URL? {
+        var value: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(element, attribute, &value)
+        guard status == .success, let value else {
+            return nil
+        }
+
+        if let url = value as? URL, url.isFileURL {
+            return url.standardizedFileURL
+        }
+        if let str = value as? String, let url = URL(string: str), url.isFileURL {
+            return url.standardizedFileURL
+        }
+        return nil
+    }
+
+    private func accessibilityDirectoryURL(fromWindow window: AXUIElement) -> URL? {
+        guard let url = accessibilityFileURLValue(for: kAXDocumentAttribute as CFString, element: window) else {
+            return nil
+        }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
+            return nil
+        }
+        return url
+    }
+
     private func stopRightClickInterceptor() {
         if let eventTap = rightClickEventTap {
             CGEvent.tapEnable(tap: eventTap, enable: false)
@@ -658,24 +867,62 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         rightClickEventTap = nil
     }
 
-    fileprivate func handleInterceptedRightClick(clickedOnDesktop: Bool) {
-        let finderIsFront = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder"
-        finderWasActive = !clickedOnDesktop && finderIsFront
-        let selection = syncGetFinderSelection()
-        currentFinderSelection = selection
+    fileprivate func handleInterceptedRightClick(target: RightClickTarget) {
+        targetIsDesktop = target.clickedOnDesktop
+        rightClickedItemURL = target.itemURL
+        rightClickedWindowDirectory = target.windowDirectoryURL?.path
 
-        logger.info("Right click intercepted; opening panel")
+        let desktopPath = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Desktop")
+            .standardizedFileURL
+            .path
+
+        let explicitSelection = FinderService.shared.getExplicitSelection()
+
+        if target.clickedOnDesktop {
+            let desktopSelection = explicitSelection.filter {
+                $0.deletingLastPathComponent().standardizedFileURL.path == desktopPath
+            }
+            if let clicked = target.itemURL {
+                if desktopSelection.contains(where: { $0.standardizedFileURL.path == clicked.path }) {
+                    currentFinderSelection = desktopSelection
+                } else {
+                    currentFinderSelection = [clicked]
+                }
+            } else {
+                currentFinderSelection = desktopSelection
+            }
+        } else {
+            if let clicked = target.itemURL {
+                if explicitSelection.contains(where: { $0.standardizedFileURL.path == clicked.path }) {
+                    currentFinderSelection = explicitSelection
+                } else {
+                    currentFinderSelection = [clicked]
+                }
+            } else if !explicitSelection.isEmpty {
+                if let windowDir = target.windowDirectoryURL?.standardizedFileURL.path {
+                    let matchingWindowSelection = explicitSelection.filter {
+                        $0.deletingLastPathComponent().standardizedFileURL.path == windowDir
+                    }
+                    if !matchingWindowSelection.isEmpty {
+                        currentFinderSelection = matchingWindowSelection
+                    } else {
+                        // 右键点击的窗口与当前 Finder 选区不在同一目录，使用被右键窗口自身路径
+                        currentFinderSelection = [URL(fileURLWithPath: windowDir)]
+                    }
+                } else {
+                    currentFinderSelection = explicitSelection
+                }
+            } else if let windowDir = target.windowDirectoryURL {
+                currentFinderSelection = [windowDir]
+            } else {
+                currentFinderSelection = syncGetFinderSelection()
+            }
+        }
+
+        logger.info("Right click intercepted; opening panel (desktop=\(target.clickedOnDesktop, privacy: .public), selectionCount=\(self.currentFinderSelection.count, privacy: .public))")
         closePanel()
         showPanel(source: .rightClick)
-    }
-
-    /// 判断点击是否在桌面表面
-    fileprivate func isClickOnDesktopSurface(at point: CGPoint) -> Bool {
-        guard let hit = accessibilityHitUnderCursor(at: point) else { return false }
-        return hit.subrole.lowercased().contains("desktop") ||
-               hit.role.lowercased().contains("desktop") ||
-               hit.title.lowercased().contains("desktop") ||
-               hit.description.lowercased().contains("desktop")
     }
 
     /// 同步获取 Finder 选择（阻塞直到完成）
@@ -700,11 +947,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if panel.isVisible {
             closePanel()
         } else {
-            // 记录打开面板时 Finder 是否为前台（必须在 AppleScript 之前检查）
-            finderWasActive = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder"
+            rightClickedItemURL = nil
+            rightClickedWindowDirectory = nil
 
-            // 打开面板前先打印 Finder 选择
-            let selection = syncGetFinderSelection()
+            // 记录打开面板时 Finder 是否为前台（必须在 AppleScript 之前检查）
+            let finderIsFront = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder"
+            targetIsDesktop = !finderIsFront
+
+            // 打开面板前获取 Finder 选择
+            let selection = targetIsDesktop ? [] : syncGetFinderSelection()
 
             // 保存当前 Finder 选择
             currentFinderSelection = selection
@@ -722,8 +973,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // 获取鼠标位置
         let mouseLocation = NSEvent.mouseLocation
 
-        // 获取屏幕尺寸
-        guard let screen = NSScreen.main else { return }
+        // 获取鼠标所在屏幕尺寸（兼容多显示器）
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) }) ?? NSScreen.main else { return }
         let screenFrame = screen.visibleFrame
 
         // 面板左上角对齐鼠标位置
