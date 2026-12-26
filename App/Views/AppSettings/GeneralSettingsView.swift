@@ -14,6 +14,7 @@ struct GeneralSettingsView: View {
     @State private var updateStatus: UpdateStatus = .idle
     @State private var showUpdateAlert = false
     @State private var showResetConfirmAlert = false
+    @State private var showRightClickHelpPopover = false
     @State private var pendingVersion: String = ""
     @State private var pendingAssetURL: String = ""
     @State private var downloadProgress: Double = 0
@@ -119,11 +120,99 @@ struct GeneralSettingsView: View {
 
                             Divider()
 
-                            SettingsValueRow(title: localized("settings.general.perm.right_click"), icon: "cursorarrow.click.2") {
-                                permissionBadge(
-                                    granted: interceptRightClick && accessibilityGranted,
-                                    text: rightClickReadinessText
+                            VStack(spacing: 8) {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "cursorarrow.click.2")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 22)
+
+                                    HStack(spacing: 5) {
+                                        Text(localized("settings.general.intercept_right_click"))
+                                            .font(.system(size: 13, weight: .medium))
+
+                                        Image(systemName: "questionmark.circle")
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(.secondary)
+                                            .onHover { hovering in
+                                                showRightClickHelpPopover = hovering
+                                            }
+                                            .onTapGesture {
+                                                showRightClickHelpPopover.toggle()
+                                            }
+                                            .popover(isPresented: $showRightClickHelpPopover, arrowEdge: .top) {
+                                                VStack(alignment: .leading, spacing: 6) {
+                                                    Text(localized("settings.general.right_click_help.title"))
+                                                        .font(.system(size: 12.5, weight: .semibold))
+                                                    Text(localized("settings.general.right_click_help.body"))
+                                                        .font(.system(size: 11.5))
+                                                        .foregroundStyle(.secondary)
+                                                        .fixedSize(horizontal: false, vertical: true)
+                                                }
+                                                .padding(12)
+                                                .frame(width: 270, alignment: .leading)
+                                            }
+                                    }
+
+                                    Spacer()
+
+                                    if interceptRightClick && !accessibilityGranted {
+                                        permissionBadge(
+                                            granted: false,
+                                            text: localized("settings.general.perm.status.missing")
+                                        )
+                                    }
+
+                                    Toggle("", isOn: $interceptRightClick)
+                                        .labelsHidden()
+                                        .onChange(of: interceptRightClick) { _ in
+                                            saveSettings()
+                                        }
+                                }
+                                .padding(.horizontal, highlightRightClickToggle ? 8 : 0)
+                                .padding(.vertical, highlightRightClickToggle ? 6 : 3)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(highlightRightClickToggle ? Color.accentColor.opacity(rightClickHighlightPulse ? 0.12 : 0.06) : Color.clear)
                                 )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .stroke(highlightRightClickToggle ? Color.accentColor.opacity(rightClickHighlightPulse ? 0.95 : 0.35) : Color.clear, lineWidth: 1.5)
+                                )
+                                .shadow(color: highlightRightClickToggle ? Color.accentColor.opacity(rightClickHighlightPulse ? 0.3 : 0.12) : .clear, radius: 8, x: 0, y: 0)
+                                .id("general.intercept_right_click")
+
+                                if interceptRightClick {
+                                    SettingsValueRow(
+                                        title: localized("settings.general.right_click_default_action"),
+                                        icon: "arrow.left.and.right.righttriangle.left.righttriangle.right"
+                                    ) {
+                                        Picker("", selection: $rightClickDefaultAction) {
+                                            Text(localized("settings.general.right_click_action.quickhub"))
+                                                .tag(RightClickDefaultAction.quickHub)
+                                            Text(localized("settings.general.right_click_action.system"))
+                                                .tag(RightClickDefaultAction.systemNative)
+                                        }
+                                        .labelsHidden()
+                                        .frame(width: 180)
+                                        .onChange(of: rightClickDefaultAction) { _ in
+                                            saveSettings()
+                                        }
+                                    }
+
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "info.circle")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(.blue)
+                                            .frame(width: 22)
+
+                                        Text(rightClickHint)
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(.secondary)
+
+                                        Spacer()
+                                    }
+                                }
                             }
                         }
                     }
@@ -209,53 +298,6 @@ struct GeneralSettingsView: View {
                                         saveSettings()
                                     }
                                 }
-
-                                Divider()
-                            }
-
-                            SettingsToggleRow(
-                                title: localized("settings.general.intercept_right_click"),
-                                icon: "cursorarrow.click.2",
-                                isOn: $interceptRightClick,
-                                onChange: {
-                                    saveSettings()
-                                },
-                                isHighlighted: highlightRightClickToggle,
-                                highlightPulse: rightClickHighlightPulse
-                            )
-                            .id("general.intercept_right_click")
-
-                            if interceptRightClick {
-                                SettingsValueRow(
-                                    title: localized("settings.general.right_click_default_action"),
-                                    icon: "arrow.left.and.right.righttriangle.left.righttriangle.right"
-                                ) {
-                                    Picker("", selection: $rightClickDefaultAction) {
-                                        Text(localized("settings.general.right_click_action.quickhub"))
-                                            .tag(RightClickDefaultAction.quickHub)
-                                        Text(localized("settings.general.right_click_action.system"))
-                                            .tag(RightClickDefaultAction.systemNative)
-                                    }
-                                    .labelsHidden()
-                                    .frame(width: 180)
-                                    .onChange(of: rightClickDefaultAction) { _ in
-                                        saveSettings()
-                                    }
-                                }
-
-                                HStack(spacing: 10) {
-                                    Image(systemName: "info.circle")
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(.blue)
-                                        .frame(width: 22)
-
-                                    Text(rightClickHint)
-                                        .font(.system(size: 12))
-
-                                    Spacer()
-                                }
-
-                                Divider()
                             }
                         }
                     }
@@ -436,13 +478,6 @@ struct GeneralSettingsView: View {
         default:
             return localized("settings.general.perm.status.missing")
         }
-    }
-
-    private var rightClickReadinessText: String {
-        if !interceptRightClick {
-            return localized("settings.general.perm.status.off")
-        }
-        return localized(accessibilityGranted ? "settings.general.perm.status.granted" : "settings.general.perm.status.missing")
     }
 
     @ViewBuilder

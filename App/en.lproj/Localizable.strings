@@ -95,6 +95,8 @@
 "settings.general.right_click_action.system" = "System Menu";
 "settings.general.right_click_hint_quickhub_default" = "Tip: Hold Option+Right-click to use the system native menu";
 "settings.general.right_click_hint_system_default" = "Tip: Hold Option+Right-click to open the QuickHub panel";
+"settings.general.right_click_help.title" = "What does Custom Right-Click do?";
+"settings.general.right_click_help.body" = "When enabled, right-clicking in Finder or on the Desktop opens the QuickHub panel directly. Hold Option + Right-click anytime to switch to the system native menu. Requires Accessibility permission.";
 "settings.general.open_panel" = "Open Panel";
 "settings.general.section.about" = "About";
 "settings.general.version" = "Version";
