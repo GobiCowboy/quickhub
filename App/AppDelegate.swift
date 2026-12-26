@@ -68,7 +68,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return NSApp.delegate as? AppDelegate
     }
 
-    private var statusItem: NSStatusItem!
+    private var statusItem: NSStatusItem?
     private var panel: NSPanel!
     private var settingsWindow: NSWindow?
     private var settingsKeyMonitor: Any?
@@ -229,8 +229,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // 提供标准编辑菜单，保证文本框里 ⌘V / ⌘C / ⌘A 等快捷键可用。
         setupEditMenu()
 
-        // 创建菜单栏按钮
-        setupStatusItem()
+        // 根据配置创建或隐藏菜单栏按钮
         updateStatusItemVisibility()
 
         // 创建浮动面板
@@ -440,10 +439,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setupStatusItem() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.length = NSStatusItem.squareLength
+        if let existing = statusItem {
+            NSStatusBar.system.removeStatusItem(existing)
+            statusItem = nil
+        }
 
-        if let button = statusItem.button {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.length = NSStatusItem.squareLength
+
+        if let button = item.button {
             button.imageScaling = .scaleProportionallyDown
 
             if let image = NSImage(named: "MenuBarIcon")?.copy() as? NSImage {
@@ -473,14 +477,40 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             )
             quitItem.target = NSApp
 
-            statusItem.menu = menu
+            item.menu = menu
+        }
+
+        item.isVisible = true
+        statusItem = item
+    }
+
+    private func clearHiddenStatusItemDefaults() {
+        let defaults = UserDefaults.standard
+        for (key, value) in defaults.dictionaryRepresentation() {
+            if key.hasPrefix("NSStatusItem Visible"),
+               let num = value as? NSNumber, num.intValue == 0 {
+                defaults.removeObject(forKey: key)
+            }
         }
     }
 
     func updateStatusItemVisibility() {
-        guard let statusItem else { return }
-        let settings = StorageService.shared.loadConfig().settings
-        statusItem.isVisible = settings.showMenuBarIcon
+        let shouldShow = StorageService.shared.loadConfig().settings.showMenuBarIcon
+        if shouldShow {
+            clearHiddenStatusItemDefaults()
+            if statusItem == nil {
+                setupStatusItem()
+            } else {
+                statusItem?.isVisible = true
+                statusItem?.length = NSStatusItem.squareLength
+                statusItem?.button?.needsDisplay = true
+            }
+        } else {
+            if let existing = statusItem {
+                NSStatusBar.system.removeStatusItem(existing)
+                statusItem = nil
+            }
+        }
     }
 
     private func setupPanel() {
