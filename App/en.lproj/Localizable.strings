@@ -53,8 +53,13 @@
 "popover.search_placeholder" = "Quick search commands...";
 "popover.no_results" = "No matching commands";
 "popover.empty_state_title" = "No actions available yet";
-"popover.empty_state_desc" = "Open Settings to add commands, apps, or templates. Groups will appear here after you configure them.";
+"popover.empty_state_desc" = "Add a starter pack right away, or open Settings to customize commands, apps, and templates.";
 "popover.empty_state_action" = "Open Settings";
+"popover.empty_state_starter_pack" = "Add Recommended Pack";
+"popover.context.desktop" = "Desktop";
+"popover.context.multiple_items" = "%@ items selected";
+"popover.builtin.open_settings" = "Open QuickHub Settings";
+"popover.keyboard_hint" = "↑↓ Navigate  ↵ Run  Esc Close";
 
 /* General Settings View */
 "settings.general.desc" = "Language, startup, shortcuts, and app maintenance";
@@ -65,6 +70,21 @@
 "settings.general.section.startup" = "Startup";
 "settings.general.launch_at_login" = "Launch at login";
 "settings.general.show_menu_bar_icon" = "Show menu bar icon";
+"settings.general.menu_bar_hidden_hint" = "Tip: You can reopen QuickHub from Applications or search \"Settings\" in the panel.";
+"settings.general.right_click_guide" = "Enable custom right-click behavior here first, then choose the default right-click action.";
+"settings.general.section.permissions" = "Permissions & Readiness";
+"settings.general.perm.accessibility" = "Accessibility (Global shortcut & right-click)";
+"settings.general.perm.automation" = "Finder Automation (Read selection & folder)";
+"settings.general.perm.right_click" = "Custom Right-Click Interception";
+"settings.general.perm.status.granted" = "Enabled";
+"settings.general.perm.status.missing" = "Not Granted";
+"settings.general.perm.status.not_determined" = "Not Requested";
+"settings.general.perm.status.off" = "Off";
+"settings.general.perm.action.open" = "Open Settings";
+"settings.general.perm.action.request" = "Request";
+"settings.general.reset_confirm_title" = "Reset All Settings?";
+"settings.general.reset_confirm_message" = "This will clear all custom commands, folders, apps, and templates, and restore default settings.";
+"settings.general.reset_confirm_action" = "Reset";
 "settings.general.section.notifications" = "Notifications";
 "settings.general.show_notifications" = "Show notification after command execution";
 "settings.general.section.shortcut" = "Shortcut";
@@ -117,6 +137,8 @@
 "editor.field.path" = "Path";
 "editor.field.extension" = "File Extension";
 "editor.field.extension_placeholder" = "e.g.: txt, md, swift";
+"editor.field.template" = "Initial Template Content";
+"editor.field.template_placeholder" = "Optional variables: {{FILENAME}}, {{DATE}}, {{TIME}}";
 "editor.field.command" = "Command";
 "editor.field.placeholder" = "Placeholders: {path}, {dir}, {filename}";
 "editor.execute_in_terminal" = "Execute in Terminal";
@@ -207,6 +229,11 @@
 "shell.copy_path" = "Copy Path";
 "shell.open_in_terminal" = "Open in Terminal";
 "shell.open_in_iterm" = "Open in iTerm2";
+"shell.open_in_ghostty" = "Open in Ghostty";
+"shell.open_in_warp" = "Open in Warp";
+"shell.open_in_wezterm" = "Open in WezTerm";
+"shell.open_in_cursor" = "Open in Cursor";
+"shell.open_in_zed" = "Open in Zed";
 "shell.open_in_vscode" = "Open in VS Code";
 "shell.open_in_atom" = "Open in Atom";
 
@@ -242,8 +269,9 @@
 
 /* Menu Sort Settings */
 "menu_sort.title" = "Menu Sort";
-"menu_sort.desc" = "All modules stay visible here; the right-click panel only shows groups that currently have available actions";
+"menu_sort.desc" = "Drag groups or reorder items inside each group to customize how they appear in the panel";
 "menu_sort.empty_group" = "Empty";
+"menu_sort.group_items_hint" = "%@ items";
 
 /* Hotkey Recorder View */
 "hotkey.click_to_set" = "Click to set shortcut";

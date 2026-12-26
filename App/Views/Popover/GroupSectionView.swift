@@ -5,8 +5,7 @@ import SwiftUI
 struct GroupSectionView: View {
     let group: CommandGroup
     let searchText: String
-    @Binding var hoveredGroupId: UUID?
-    @Binding var hoveredItemIndex: Int?
+    @Binding var selectedItemId: UUID?
     var onClose: (() -> Void)?
 
     var body: some View {
@@ -24,21 +23,18 @@ struct GroupSectionView: View {
                 }
 
                 VStack(spacing: 0) {
-                    ForEach(Array(visibleItems.enumerated()), id: \.element.id) { index, item in
+                    ForEach(visibleItems) { item in
                         CommandItemRow(
                             item: item,
-                            isHovered: hoveredGroupId == group.id && hoveredItemIndex == index,
+                            isHovered: selectedItemId == item.id,
                             onHover: { isHovered in
                                 if isHovered {
-                                    hoveredGroupId = group.id
-                                    hoveredItemIndex = index
-                                } else if hoveredGroupId == group.id && hoveredItemIndex == index {
-                                    hoveredGroupId = nil
-                                    hoveredItemIndex = nil
+                                    selectedItemId = item.id
                                 }
                             },
                             onClose: onClose
                         )
+                        .id(item.id)
                     }
                 }
                 .padding(.horizontal, 3)

@@ -1050,3 +1050,107 @@ private final class InternalFileInfoPresenter {
         return []
     }
 }
+
+// MARK: - 轻量执行反馈 HUD
+
+@MainActor
+final class ActionFeedbackHUD {
+    static let shared = ActionFeedbackHUD()
+
+    private var panel: NSPanel?
+    private var dismissWorkItem: DispatchWorkItem?
+
+    private init() {}
+
+    func show(message: String, isError: Bool = false) {
+        dismissWorkItem?.cancel()
+
+        let hudView = ActionFeedbackHUDView(message: message, isError: isError)
+        let hostingController = NSHostingController(rootView: hudView)
+        let fittingSize = hostingController.view.fittingSize
+        let width = min(max(fittingSize.width, 160), 380)
+        let height = max(fittingSize.height, 36)
+
+        let mouseLocation = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) }) ?? NSScreen.main
+        let visibleFrame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+
+        let origin = NSPoint(
+            x: visibleFrame.midX - width / 2,
+            y: visibleFrame.minY + 72
+        )
+
+        let hudPanel: NSPanel
+        if let existing = panel {
+            hudPanel = existing
+            hudPanel.contentViewController = hostingController
+            hudPanel.setFrame(NSRect(origin: origin, size: NSSize(width: width, height: height)), display: true)
+        } else {
+            let newPanel = NSPanel(
+                contentRect: NSRect(origin: origin, size: NSSize(width: width, height: height)),
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            newPanel.contentViewController = hostingController
+            newPanel.isFloatingPanel = true
+            newPanel.level = .statusBar
+            newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            newPanel.backgroundColor = .clear
+            newPanel.isOpaque = false
+            newPanel.hasShadow = true
+            newPanel.ignoresMouseEvents = true
+            newPanel.hidesOnDeactivate = false
+            panel = newPanel
+            hudPanel = newPanel
+        }
+
+        hudPanel.alphaValue = 0
+        hudPanel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.14
+            hudPanel.animator().alphaValue = 1
+        }
+
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self, let hudPanel = self.panel else { return }
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.22
+                hudPanel.animator().alphaValue = 0
+            }, completionHandler: {
+                hudPanel.orderOut(nil)
+            })
+        }
+        dismissWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + (isError ? 2.0 : 1.15), execute: workItem)
+    }
+}
+
+private struct ActionFeedbackHUDView: View {
+    let message: String
+    let isError: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: isError ? "xmark.circle.fill" : "checkmark.circle.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(isError ? Color.red : Color.green)
+
+            Text(message)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(
+            Capsule(style: .continuous)
+                .fill(.regularMaterial)
+        )
+        .overlay(
+            Capsule(style: .continuous)
+                .stroke(Color.primary.opacity(0.10), lineWidth: 1)
+        )
+    }
+}

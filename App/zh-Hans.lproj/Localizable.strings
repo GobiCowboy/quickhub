@@ -53,8 +53,13 @@
 "popover.search_placeholder" = "快速搜索命令...";
 "popover.no_results" = "暂无匹配命令";
 "popover.empty_state_title" = "还没有可用功能";
-"popover.empty_state_desc" = "先到设置里添加命令、应用或模板，配置完成后这里才会显示对应分组。";
+"popover.empty_state_desc" = "可以一键导入常用套件马上开始使用，或前往设置自由搭配命令、应用和模板。";
 "popover.empty_state_action" = "打开设置";
+"popover.empty_state_starter_pack" = "一键添加常用套件";
+"popover.context.desktop" = "桌面";
+"popover.context.multiple_items" = "已选 %@ 项";
+"popover.builtin.open_settings" = "打开 QuickHub 设置";
+"popover.keyboard_hint" = "↑↓ 选择  ↵ 执行  Esc 关闭";
 
 /* General Settings View */
 "settings.general.desc" = "语言、启动、快捷键与应用维护";
@@ -65,6 +70,21 @@
 "settings.general.section.startup" = "启动";
 "settings.general.launch_at_login" = "开机自动启动";
 "settings.general.show_menu_bar_icon" = "显示菜单栏图标";
+"settings.general.menu_bar_hidden_hint" = "提示：隐藏后可从「应用程序」重新打开 QuickHub，或在面板中搜索「设置」进入设置页。";
+"settings.general.right_click_guide" = "先在这里开启自定义右键行为，然后再选择右键面板默认动作。";
+"settings.general.section.permissions" = "权限与就绪状态";
+"settings.general.perm.accessibility" = "辅助功能（全局快捷键与右键拦截）";
+"settings.general.perm.automation" = "访达自动化（读取选中文件与当前目录）";
+"settings.general.perm.right_click" = "自定义右键行为";
+"settings.general.perm.status.granted" = "已就绪";
+"settings.general.perm.status.missing" = "未授权";
+"settings.general.perm.status.not_determined" = "待授权";
+"settings.general.perm.status.off" = "未开启";
+"settings.general.perm.action.open" = "去系统设置";
+"settings.general.perm.action.request" = "请求授权";
+"settings.general.reset_confirm_title" = "确定重置所有设置？";
+"settings.general.reset_confirm_message" = "此操作会清空你配置的所有自定义命令、文件夹、应用与模板，并恢复默认设置。";
+"settings.general.reset_confirm_action" = "确认重置";
 "settings.general.section.notifications" = "通知";
 "settings.general.show_notifications" = "执行命令后显示通知";
 "settings.general.section.shortcut" = "快捷键";
@@ -117,6 +137,8 @@
 "editor.field.path" = "路径";
 "editor.field.extension" = "文件扩展名";
 "editor.field.extension_placeholder" = "如: txt, md, swift";
+"editor.field.template" = "初始模板内容";
+"editor.field.template_placeholder" = "支持变量：{{FILENAME}}、{{DATE}}、{{TIME}}";
 "editor.field.command" = "命令";
 "editor.field.placeholder" = "占位符: {path}, {dir}, {filename}";
 "editor.execute_in_terminal" = "在终端中执行";
@@ -207,6 +229,11 @@
 "shell.copy_path" = "复制路径";
 "shell.open_in_terminal" = "在终端打开";
 "shell.open_in_iterm" = "在 iTerm2 打开";
+"shell.open_in_ghostty" = "在 Ghostty 打开";
+"shell.open_in_warp" = "在 Warp 打开";
+"shell.open_in_wezterm" = "在 WezTerm 打开";
+"shell.open_in_cursor" = "在 Cursor 打开";
+"shell.open_in_zed" = "在 Zed 打开";
 "shell.open_in_vscode" = "在 VS Code 打开";
 "shell.open_in_atom" = "在 Atom 打开";
 
@@ -242,8 +269,9 @@
 
 /* Menu Sort Settings */
 "menu_sort.title" = "菜单排序";
-"menu_sort.desc" = "这里始终显示所有模块；右键面板只会展示当前有可用功能的分组";
+"menu_sort.desc" = "拖拽调整分组顺序，也可以调整每个分组内常用命令的先后顺序";
 "menu_sort.empty_group" = "暂无功能";
+"menu_sort.group_items_hint" = "%@ 项";
 
 /* Hotkey Recorder View */
 "hotkey.click_to_set" = "点击设置快捷键";

@@ -19,8 +19,9 @@ struct ShellCommandSettingsView: View {
                 ShellPreset(name: "shell.copy_path", command: "echo -n '{path}' | pbcopy", icon: "openmoji/copy_path.png", openTerminal: false),
                 ShellPreset(name: "shell.open_in_terminal", command: "open -b com.apple.Terminal '{dir}'", icon: "openmoji/terminal.png", openTerminal: false),
                 ShellPreset(name: "shell.open_in_iterm", command: "open -b com.googlecode.iterm2 '{dir}'", icon: "openmoji/terminal.png", openTerminal: false),
-                ShellPreset(name: "shell.open_in_vscode", command: "open -b com.microsoft.VSCode '{dir}'", icon: "openmoji/terminal.png", openTerminal: false),
-                ShellPreset(name: "shell.open_in_atom", command: "open -b com.github.atom '{dir}'", icon: "openmoji/terminal.png", openTerminal: false),
+                ShellPreset(name: "shell.open_in_ghostty", command: "open -b com.mitchellh.ghostty '{dir}'", icon: "openmoji/terminal.png", openTerminal: false),
+                ShellPreset(name: "shell.open_in_warp", command: "open -b dev.warp.Warp-Stable '{dir}'", icon: "openmoji/terminal.png", openTerminal: false),
+                ShellPreset(name: "shell.open_in_wezterm", command: "open -b com.github.wez.wezterm '{dir}'", icon: "openmoji/terminal.png", openTerminal: false),
             ]
         ),
         (
@@ -40,6 +41,9 @@ struct ShellCommandSettingsView: View {
             icon: "hammer",
             items: [
                 ShellPreset(name: "shell.open_in_vscode", command: "open -b com.microsoft.VSCode '{dir}'", icon: "openmoji/terminal.png", openTerminal: false),
+                ShellPreset(name: "shell.open_in_cursor", command: "open -b com.todesktop.230313mzl4w4u92 '{dir}'", icon: "openmoji/terminal.png", openTerminal: false),
+                ShellPreset(name: "shell.open_in_zed", command: "open -b dev.zed.Zed '{dir}'", icon: "openmoji/terminal.png", openTerminal: false),
+                ShellPreset(name: "shell.open_in_atom", command: "open -b com.github.atom '{dir}'", icon: "openmoji/terminal.png", openTerminal: false),
                 ShellPreset(name: "shell.git_status", command: "cd '{dir}' && git status", icon: "openmoji/git_status.png", openTerminal: true),
                 ShellPreset(name: "shell.git_add", command: "cd '{dir}' && git add '{filename}'", icon: "openmoji/git_add.png", openTerminal: true),
                 ShellPreset(name: "shell.git_diff", command: "cd '{dir}' && git diff '{filename}'", icon: "openmoji/git_diff.png", openTerminal: true),

@@ -8,6 +8,8 @@ struct ItemEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var name: String = ""
+    @State private var originalNameKey: String = ""
+    @State private var initialDisplayName: String = ""
     @State private var icon: String = ""
     @State private var command: String = ""
     @State private var targetPath: String = ""
@@ -100,6 +102,19 @@ struct ItemEditorSheet: View {
                                 }
                                 .help(localized("common.paste_from_clipboard"))
                             }
+                        }
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(localized("editor.field.template"))
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                            TextEditor(text: $template)
+                                .frame(height: 110)
+                                .font(.system(.body, design: .monospaced))
+                                .border(Color.secondary.opacity(0.3), width: 1)
+                            Text(localized("editor.field.template_placeholder"))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
                         }
 
                     case .folderItem:
@@ -203,40 +218,30 @@ struct ItemEditorSheet: View {
     }
 
     private func loadItemData() {
+        let cmdItem: CommandItem
         switch item {
-        case .template(let cmdItem):
-            name = cmdItem.name
-            icon = cmdItem.icon
-            fileExtension = cmdItem.fileExtension ?? ""
-            template = cmdItem.template ?? ""
-
-        case .folderItem(let cmdItem):
-            name = cmdItem.name
-            icon = cmdItem.icon
-
-        case .app(let cmdItem), .folder(let cmdItem):
-            name = cmdItem.name
-            icon = cmdItem.icon
-            targetPath = cmdItem.targetPath ?? ""
-
-        case .shell(let cmdItem):
-            name = cmdItem.name
-            icon = cmdItem.icon
-            command = cmdItem.command ?? ""
-            openInTerminal = cmdItem.openInTerminal ?? true
-
-        case .bitwardenSearch(let cmdItem):
-            name = cmdItem.name
-            icon = cmdItem.icon
-
-        case .copyPath(let cmdItem):
-            name = cmdItem.name
-            icon = cmdItem.icon
-
-        case .genericCommand(let cmdItem):
-            name = cmdItem.name
-            icon = cmdItem.icon
+        case .template(let value):
+            cmdItem = value
+            fileExtension = value.fileExtension ?? ""
+            template = value.template ?? ""
+        case .folderItem(let value):
+            cmdItem = value
+        case .app(let value), .folder(let value):
+            cmdItem = value
+            targetPath = value.targetPath ?? ""
+        case .shell(let value):
+            cmdItem = value
+            command = value.command ?? ""
+            openInTerminal = value.openInTerminal ?? true
+        case .bitwardenSearch(let value), .copyPath(let value), .genericCommand(let value):
+            cmdItem = value
         }
+
+        originalNameKey = cmdItem.name
+        let display = DefaultItemNameMapping.localizedItemName(cmdItem.name)
+        initialDisplayName = display
+        name = display
+        icon = cmdItem.icon
     }
 
     private func saveChanges() {
@@ -301,7 +306,7 @@ struct ItemEditorSheet: View {
         for groupIndex in config.groups.indices {
             if let itemIndex = config.groups[groupIndex].items.firstIndex(where: { $0.id == oldItem.id }) {
                 var updatedItem = oldItem
-                updatedItem.name = name
+                updatedItem.name = (name == initialDisplayName) ? originalNameKey : name
                 updatedItem.icon = icon
 
                 switch oldItem.type {

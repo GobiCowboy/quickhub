@@ -8,13 +8,18 @@ struct GeneralSettingsView: View {
     @State private var showMenuBarIcon = true
     @State private var showNotifications = false
     @State private var hotkeyEnabled = false
+    @State private var hotkeyConfig: HotkeyConfiguration? = HotkeyConfiguration.defaultHotkey
     @State private var interceptRightClick = false
     @State private var rightClickDefaultAction: RightClickDefaultAction = .quickHub
     @State private var updateStatus: UpdateStatus = .idle
     @State private var showUpdateAlert = false
+    @State private var showResetConfirmAlert = false
     @State private var pendingVersion: String = ""
     @State private var pendingAssetURL: String = ""
     @State private var downloadProgress: Double = 0
+    @State private var accessibilityGranted = AXIsProcessTrusted()
+    @State private var automationStatus: FinderAutomationPermissionStatus = .notDetermined
+    @State private var appActiveObserver: NSObjectProtocol?
     @StateObject private var localeManager = LocaleManager.shared
     @State private var rightClickHighlightPulse = false
     @State private var rightClickGuideVisible = false
@@ -60,7 +65,7 @@ struct GeneralSettingsView: View {
                                 .foregroundStyle(Color.accentColor)
                                 .padding(.top, 1)
 
-                            Text("先在这里开启自定义右键行为，然后再选右键面板默认动作。")
+                            Text(localized("settings.general.right_click_guide"))
                                 .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
 
@@ -71,6 +76,56 @@ struct GeneralSettingsView: View {
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .fill(Color.accentColor.opacity(0.08))
                         )
+                    }
+
+                    SettingsSurface(title: localized("settings.general.section.permissions"), systemImage: "checkmark.shield") {
+                        VStack(spacing: 8) {
+                            SettingsValueRow(title: localized("settings.general.perm.accessibility"), icon: "accessibility") {
+                                HStack(spacing: 8) {
+                                    permissionBadge(
+                                        granted: accessibilityGranted,
+                                        text: localized(accessibilityGranted ? "settings.general.perm.status.granted" : "settings.general.perm.status.missing")
+                                    )
+                                    if !accessibilityGranted {
+                                        Button(localized("settings.general.perm.action.open")) {
+                                            openSystemPreferences("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+                                        }
+                                        .controlSize(.small)
+                                    }
+                                }
+                            }
+
+                            Divider()
+
+                            SettingsValueRow(title: localized("settings.general.perm.automation"), icon: "folder.badge.gearshape") {
+                                HStack(spacing: 8) {
+                                    permissionBadge(
+                                        granted: automationStatus == .granted,
+                                        text: automationStatusText
+                                    )
+                                    if automationStatus == .notDetermined {
+                                        Button(localized("settings.general.perm.action.request")) {
+                                            requestFinderAutomationPermission()
+                                        }
+                                        .controlSize(.small)
+                                    } else if automationStatus != .granted {
+                                        Button(localized("settings.general.perm.action.open")) {
+                                            openSystemPreferences("x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
+                                        }
+                                        .controlSize(.small)
+                                    }
+                                }
+                            }
+
+                            Divider()
+
+                            SettingsValueRow(title: localized("settings.general.perm.right_click"), icon: "cursorarrow.click.2") {
+                                permissionBadge(
+                                    granted: interceptRightClick && accessibilityGranted,
+                                    text: rightClickReadinessText
+                                )
+                            }
+                        }
                     }
 
                     SettingsSurface(title: localized("settings.general.section.language"), systemImage: "globe") {
@@ -107,6 +162,21 @@ struct GeneralSettingsView: View {
                             ) {
                                 saveSettings()
                             }
+
+                            if !showMenuBarIcon {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "info.circle")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(.blue)
+                                        .frame(width: 22)
+
+                                    Text(localized("settings.general.menu_bar_hidden_hint"))
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(.secondary)
+
+                                    Spacer()
+                                }
+                            }
                         }
                     }
 
@@ -132,9 +202,12 @@ struct GeneralSettingsView: View {
 
                             if hotkeyEnabled {
                                 SettingsValueRow(title: localized("settings.general.open_panel"), icon: "command") {
-                                    Text("⌥ Option + Q")
-                                        .font(.system(.body, design: .monospaced))
-                                        .foregroundColor(.secondary)
+                                    HotkeyRecorderView(hotkey: $hotkeyConfig, compact: true) {
+                                        if hotkeyConfig == nil || hotkeyConfig?.isEmpty == true {
+                                            hotkeyEnabled = false
+                                        }
+                                        saveSettings()
+                                    }
                                 }
 
                                 Divider()
@@ -233,7 +306,7 @@ struct GeneralSettingsView: View {
                                 title: localized("settings.general.reset_all"),
                                 icon: "arrow.counterclockwise"
                             ) {
-                                resetToDefaults()
+                                showResetConfirmAlert = true
                             }
                         }
                     }
@@ -242,6 +315,16 @@ struct GeneralSettingsView: View {
             }
             .onAppear {
                 loadSettings()
+                refreshPermissionStatuses()
+                if appActiveObserver == nil {
+                    appActiveObserver = NotificationCenter.default.addObserver(
+                        forName: NSApplication.didBecomeActiveNotification,
+                        object: NSApp,
+                        queue: .main
+                    ) { _ in
+                        refreshPermissionStatuses()
+                    }
+                }
                 if highlightRightClickToggle {
                     rightClickGuideVisible = true
                     rightClickHighlightPulse = false
@@ -258,6 +341,12 @@ struct GeneralSettingsView: View {
                     rightClickHighlightPulse = false
                 }
             }
+            .onDisappear {
+                if let observer = appActiveObserver {
+                    NotificationCenter.default.removeObserver(observer)
+                    appActiveObserver = nil
+                }
+            }
         }
         .alert(localized("settings.general.update_confirm_title"), isPresented: $showUpdateAlert) {
             Button(localized("settings.general.update_now")) {
@@ -269,11 +358,24 @@ struct GeneralSettingsView: View {
         } message: {
             Text(localized("settings.general.update_confirm_message", with: pendingVersion))
         }
+        .alert(localized("settings.general.reset_confirm_title"), isPresented: $showResetConfirmAlert) {
+            Button(localized("settings.general.reset_confirm_action"), role: .destructive) {
+                resetToDefaults()
+            }
+            Button(localized("common.cancel"), role: .cancel) {}
+        } message: {
+            Text(localized("settings.general.reset_confirm_message"))
+        }
     }
 
     private func loadSettings() {
         let settings = StorageService.shared.loadConfig().settings
         hotkeyEnabled = !(settings.hotkey?.isEmpty ?? true)
+        if let savedHotkey = settings.hotkey, !savedHotkey.isEmpty {
+            hotkeyConfig = savedHotkey
+        } else {
+            hotkeyConfig = HotkeyConfiguration.defaultHotkey
+        }
         launchAtLogin = settings.launchAtLogin
         showMenuBarIcon = settings.showMenuBarIcon
         showNotifications = settings.showNotifications
@@ -283,7 +385,13 @@ struct GeneralSettingsView: View {
 
     private func saveSettings() {
         var config = StorageService.shared.loadConfig()
-        config.settings.hotkey = hotkeyEnabled ? HotkeyConfiguration.defaultHotkey : nil
+        if hotkeyEnabled {
+            let effectiveHotkey = (hotkeyConfig?.isEmpty == false) ? hotkeyConfig : HotkeyConfiguration.defaultHotkey
+            hotkeyConfig = effectiveHotkey
+            config.settings.hotkey = effectiveHotkey
+        } else {
+            config.settings.hotkey = nil
+        }
         config.settings.launchAtLogin = launchAtLogin
         config.settings.showMenuBarIcon = showMenuBarIcon
         config.settings.showNotifications = showNotifications
@@ -297,6 +405,61 @@ struct GeneralSettingsView: View {
 
         // 通知 AppDelegate 重新注册快捷键
         NotificationCenter.default.post(name: .hotkeySettingsChanged, object: nil)
+    }
+
+    private func refreshPermissionStatuses() {
+        accessibilityGranted = AXIsProcessTrusted()
+        automationStatus = FinderService.shared.automationPermissionStatus(askUserIfNeeded: false)
+    }
+
+    private func requestFinderAutomationPermission() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let status = FinderService.shared.automationPermissionStatus(askUserIfNeeded: true)
+            DispatchQueue.main.async {
+                automationStatus = status
+            }
+        }
+    }
+
+    private func openSystemPreferences(_ urlString: String) {
+        if let url = URL(string: urlString) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private var automationStatusText: String {
+        switch automationStatus {
+        case .granted:
+            return localized("settings.general.perm.status.granted")
+        case .notDetermined:
+            return localized("settings.general.perm.status.not_determined")
+        default:
+            return localized("settings.general.perm.status.missing")
+        }
+    }
+
+    private var rightClickReadinessText: String {
+        if !interceptRightClick {
+            return localized("settings.general.perm.status.off")
+        }
+        return localized(accessibilityGranted ? "settings.general.perm.status.granted" : "settings.general.perm.status.missing")
+    }
+
+    @ViewBuilder
+    private func permissionBadge(granted: Bool, text: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .font(.system(size: 11, weight: .semibold))
+            Text(text)
+                .font(.system(size: 11.5, weight: .medium))
+        }
+        .foregroundStyle(granted ? Color.green : Color.orange)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(
+            Capsule(style: .continuous)
+                .fill((granted ? Color.green : Color.orange).opacity(0.12))
+        )
     }
 
     private var updateButtonTitle: String {

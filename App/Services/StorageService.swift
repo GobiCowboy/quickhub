@@ -168,6 +168,51 @@ class StorageService: StorageServiceProtocol {
         }
     }
 
+    /// 一键导入常用推荐套件（适合首次空配置时快速上手）
+    func installRecommendedStarterPack() {
+        _ = ensureRequiredGroups()
+
+        if let newFileIdx = config.groups.firstIndex(where: { $0.name == "新建文件/文件夹" }) {
+            let existing = Set(config.groups[newFileIdx].items.map(\.name))
+            let starterFiles: [CommandItem] = [
+                CommandItem(name: "新建文件夹", icon: "folder.fill", type: .createFolder),
+                CommandItem(name: "空白文本", icon: "doc.text", type: .createFile, template: "", fileExtension: "txt"),
+                CommandItem(name: "Markdown", icon: "doc.richtext", type: .createFile, template: "# {{FILENAME}}\n\n", fileExtension: "md"),
+            ]
+            for item in starterFiles where !existing.contains(item.name) {
+                config.groups[newFileIdx].items.append(item)
+            }
+        }
+
+        if let cmdIdx = config.groups.firstIndex(where: { $0.name == "命令" }) {
+            let existing = Set(config.groups[cmdIdx].items.map(\.name))
+            var starterCommands: [CommandItem] = [
+                CommandItem(name: "shell.copy_path", icon: "openmoji/copy_path.png", type: .shell,
+                            command: "echo -n '{path}' | pbcopy", openInTerminal: false),
+                CommandItem(name: "shell.open_in_terminal", icon: "openmoji/terminal.png", type: .shell,
+                            command: "open -b com.apple.Terminal '{dir}'", openInTerminal: false),
+                CommandItem(name: "shell.file_info", icon: "openmoji/file_info.png", type: .shell,
+                            command: InternalShellCommand.fileInfo, openInTerminal: false),
+            ]
+
+            let optionalDevPresets: [ShellPreset] = [
+                ShellPreset(name: "shell.open_in_iterm", command: "open -b com.googlecode.iterm2 '{dir}'", icon: "openmoji/terminal.png", openTerminal: false),
+                ShellPreset(name: "shell.open_in_ghostty", command: "open -b com.mitchellh.ghostty '{dir}'", icon: "openmoji/terminal.png", openTerminal: false),
+                ShellPreset(name: "shell.open_in_cursor", command: "open -b com.todesktop.230313mzl4w4u92 '{dir}'", icon: "openmoji/terminal.png", openTerminal: false),
+                ShellPreset(name: "shell.open_in_vscode", command: "open -b com.microsoft.VSCode '{dir}'", icon: "openmoji/terminal.png", openTerminal: false),
+            ]
+            for preset in optionalDevPresets where preset.isAvailable {
+                starterCommands.append(preset.toCommandItem())
+            }
+
+            for item in starterCommands where !existing.contains(item.name) {
+                config.groups[cmdIdx].items.append(item)
+            }
+        }
+
+        saveToDisk()
+    }
+
     // MARK: - 持久化
 
     private func saveToDisk() {

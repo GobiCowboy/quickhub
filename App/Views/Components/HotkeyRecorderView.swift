@@ -4,16 +4,17 @@ import Carbon
 
 struct HotkeyRecorderView: View {
     @Binding var hotkey: HotkeyConfiguration?
+    var compact: Bool = false
     @State private var isRecording = false
     @State private var conflicts: [String] = []
     @State private var showConflictWarning = false
     @State private var localMonitor: Any?
-    @State private var displayText: String = String(localized: "hotkey.click_to_set")
+    @State private var displayText: String = localized("hotkey.click_to_set")
     var onSave: (() -> Void)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
+        VStack(alignment: compact ? .trailing : .leading, spacing: 6) {
+            HStack(spacing: 8) {
                 // 快捷键显示/录制区域
                 Button(action: {
                     if isRecording {
@@ -33,15 +34,15 @@ struct HotkeyRecorderView: View {
                                 .foregroundColor(displayText == localized("hotkey.click_to_set") ? .secondary : .primary)
                         }
                     }
-                    .font(.system(.body, design: .monospaced))
-                    .frame(minWidth: 120, alignment: .center)
+                    .font(.system(compact ? .callout : .body, design: .monospaced))
+                    .frame(minWidth: compact ? 110 : 120, alignment: .center)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .background(isRecording ? Color.orange.opacity(0.1) : Color.secondary.opacity(0.1))
                     .cornerRadius(6)
                     .overlay(
                         RoundedRectangle(cornerRadius: 6)
-                            .stroke(isRecording ? Color.orange : Color.clear, lineWidth: 2)
+                            .stroke(isRecording ? Color.orange : Color.clear, lineWidth: 1.5)
                     )
                 }
                 .buttonStyle(.plain)
@@ -61,7 +62,9 @@ struct HotkeyRecorderView: View {
                     .buttonStyle(.plain)
                 }
 
-                Spacer()
+                if !compact {
+                    Spacer()
+                }
             }
 
             // 冲突警告
@@ -76,13 +79,13 @@ struct HotkeyRecorderView: View {
             }
 
             // 权限提示
-            if !isRecording && hotkey == nil {
+            if !compact && !isRecording && hotkey == nil {
                 Text(localized("hotkey.tip.accessibility"))
                     .font(.caption2)
                     .foregroundColor(.secondary)
             }
         }
-        .frame(height: 60)
+        .frame(minHeight: compact ? 28 : 60)
         .onAppear {
             updateDisplayText()
         }

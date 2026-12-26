@@ -103,6 +103,53 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return currentFinderSelection
     }
 
+    struct PanelContextSummary {
+        let icon: String
+        let label: String
+        let detail: String?
+    }
+
+    func currentContextSummary() -> PanelContextSummary {
+        let context = buildExecutionContext()
+
+        if targetIsDesktop && context.selectedPaths.isEmpty {
+            return PanelContextSummary(
+                icon: "desktopcomputer",
+                label: localized("popover.context.desktop"),
+                detail: nil
+            )
+        }
+
+        if context.selectedPaths.count > 1 {
+            let parentName = URL(fileURLWithPath: context.directory).lastPathComponent
+            return PanelContextSummary(
+                icon: "doc.on.doc.fill",
+                label: localized("popover.context.multiple_items", with: "\(context.selectedPaths.count)"),
+                detail: parentName.isEmpty ? nil : parentName
+            )
+        }
+
+        if let filePath = context.filePath, !filePath.isEmpty {
+            let url = URL(fileURLWithPath: filePath)
+            var isDir: ObjCBool = false
+            let exists = FileManager.default.fileExists(atPath: filePath, isDirectory: &isDir)
+            let isDirectory = exists && isDir.boolValue
+            let parentName = url.deletingLastPathComponent().lastPathComponent
+            return PanelContextSummary(
+                icon: isDirectory ? "folder.fill" : "doc.fill",
+                label: url.lastPathComponent,
+                detail: isDirectory ? nil : (parentName.isEmpty ? nil : parentName)
+            )
+        }
+
+        let dirName = URL(fileURLWithPath: context.directory).lastPathComponent
+        return PanelContextSummary(
+            icon: "folder.fill",
+            label: dirName.isEmpty ? context.directory : dirName,
+            detail: nil
+        )
+    }
+
     /// 统一构建命令执行上下文（鼠标点击和搜索回车共用）
     func buildExecutionContext() -> ExecutionContext {
         let desktop = FileManager.default.homeDirectoryForCurrentUser
@@ -1021,14 +1068,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let topChrome: CGFloat = 41
-        let divider: CGFloat = 1
-        let footer: CGFloat = showFooterActions ? 31 : 0
+        let contextBar: CGFloat = 24
+        let divider: CGFloat = 2
+        let footer: CGFloat = showFooterActions ? 32 : 24
         let outerPadding: CGFloat = 10
         let groupTitleHeight: CGFloat = 16
         let rowHeight: CGFloat = 28
         let groupDivider: CGFloat = 8
 
-        var contentHeight: CGFloat = topChrome + divider + footer + outerPadding
+        var contentHeight: CGFloat = topChrome + contextBar + divider + footer + outerPadding
         for (index, group) in enabledGroups.enumerated() {
             if !group.name.isEmpty {
                 contentHeight += groupTitleHeight

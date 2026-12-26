@@ -120,6 +120,11 @@ struct DefaultItemNameMapping {
         "shell.file_info": "shell.file_info",
         "shell.open_in_terminal": "shell.open_in_terminal",
         "shell.open_in_iterm": "shell.open_in_iterm",
+        "shell.open_in_ghostty": "shell.open_in_ghostty",
+        "shell.open_in_warp": "shell.open_in_warp",
+        "shell.open_in_wezterm": "shell.open_in_wezterm",
+        "shell.open_in_cursor": "shell.open_in_cursor",
+        "shell.open_in_zed": "shell.open_in_zed",
         "shell.open_in_vscode": "shell.open_in_vscode",
         "shell.open_in_atom": "shell.open_in_atom",
         // 打开应用

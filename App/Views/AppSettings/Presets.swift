@@ -94,6 +94,16 @@ extension ShellPreset {
             return AppAvailability.isInstalled(bundleIdentifier: "com.apple.Terminal")
         case "shell.open_in_iterm":
             return AppAvailability.isInstalled(bundleIdentifiers: ["com.googlecode.iterm2"], appPaths: ["/Applications/iTerm.app"])
+        case "shell.open_in_ghostty":
+            return AppAvailability.isInstalled(bundleIdentifiers: ["com.mitchellh.ghostty"], appPaths: ["/Applications/Ghostty.app"])
+        case "shell.open_in_warp":
+            return AppAvailability.isInstalled(bundleIdentifiers: ["dev.warp.Warp-Stable"], appPaths: ["/Applications/Warp.app"])
+        case "shell.open_in_wezterm":
+            return AppAvailability.isInstalled(bundleIdentifiers: ["com.github.wez.wezterm"], appPaths: ["/Applications/WezTerm.app"])
+        case "shell.open_in_cursor":
+            return AppAvailability.isInstalled(bundleIdentifiers: ["com.todesktop.230313mzl4w4u92"], appPaths: ["/Applications/Cursor.app"])
+        case "shell.open_in_zed":
+            return AppAvailability.isInstalled(bundleIdentifiers: ["dev.zed.Zed", "dev.zed.Zed-Preview"], appPaths: ["/Applications/Zed.app"])
         case "shell.open_in_vscode":
             return AppAvailability.isInstalled(bundleIdentifiers: ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders"], appPaths: ["/Applications/Visual Studio Code.app"])
         case "shell.open_in_atom":
