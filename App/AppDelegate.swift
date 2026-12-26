@@ -1125,9 +1125,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return min(max(contentHeight, minHeight), maxHeight)
     }
 
+    /// 当前浮动搜索面板是否可见且为焦点窗口（用于严格限定键盘导航拦截范围）
+    var isSearchPanelKeyAndVisible: Bool {
+        guard let panel else { return false }
+        return panel.isVisible && NSApp.keyWindow === panel
+    }
+
     private func closePanel() {
         panel.orderOut(nil)
         stopPanelDismissMonitor()
+        NotificationCenter.default.post(name: .quickHubPanelClosed, object: nil)
     }
 
     // MARK: - 面板关闭

@@ -35,6 +35,7 @@ struct PopoverView: View {
     @State private var selectedItemId: UUID?
     @State private var keyMonitor: Any?
     @State private var languageObserver: NSObjectProtocol?
+    @State private var panelClosedObserver: NSObjectProtocol?
     @FocusState private var isSearching: Bool
     @StateObject private var configObserver = ConfigObserver.shared
     @State private var refreshTrigger = false  // 用于触发视图刷新
@@ -239,12 +240,25 @@ struct PopoverView: View {
                     refreshTrigger.toggle()
                 }
             }
+            if panelClosedObserver == nil {
+                panelClosedObserver = NotificationCenter.default.addObserver(
+                    forName: .quickHubPanelClosed,
+                    object: nil,
+                    queue: .main
+                ) { _ in
+                    removeKeyboardMonitor()
+                }
+            }
         }
         .onDisappear {
             removeKeyboardMonitor()
             if let observer = languageObserver {
                 NotificationCenter.default.removeObserver(observer)
                 languageObserver = nil
+            }
+            if let observer = panelClosedObserver {
+                NotificationCenter.default.removeObserver(observer)
+                panelClosedObserver = nil
             }
         }
     }
@@ -301,8 +315,14 @@ struct PopoverView: View {
     private func installKeyboardMonitor() {
         removeKeyboardMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            // 仅当浮动面板是当前 keyWindow 时拦截导航键，避免干扰设置窗口或弹窗
-            guard NSApp.keyWindow?.styleMask.contains(.borderless) == true else {
+            // 仅当浮动搜索面板本身可见且为当前 keyWindow 时拦截导航键，绝不干扰弹窗或设置窗口
+            guard AppDelegate.shared?.isSearchPanelKeyAndVisible == true else {
+                return event
+            }
+
+            // 中文等输入法正在拼写选词时，放行按键给输入法
+            if let textView = NSApp.keyWindow?.firstResponder as? NSTextView,
+               textView.hasMarkedText() {
                 return event
             }
 
@@ -476,4 +496,8 @@ struct VisualEffectBackground: NSViewRepresentable {
         return view
     }
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+extension Notification.Name {
+    static let quickHubPanelClosed = Notification.Name("quickHubPanelClosed")
 }

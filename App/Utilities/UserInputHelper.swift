@@ -65,9 +65,9 @@ enum UserInputHelper {
                 }
             }
 
-            // 延迟聚焦到输入框
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                tempWindow.makeFirstResponder(inputField)
+            // 延迟聚焦到输入框（聚焦到 alert 自身的 sheet 窗口以确保回车直接确认创建）
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                alert.window.makeFirstResponder(inputField)
                 inputField.selectText(nil)
             }
         }
@@ -114,9 +114,9 @@ enum UserInputHelper {
                 }
             }
 
-            // 延迟聚焦到输入框
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                tempWindow.makeFirstResponder(inputField)
+            // 延迟聚焦到输入框（聚焦到 alert 自身的 sheet 窗口以确保回车直接确认创建）
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                alert.window.makeFirstResponder(inputField)
                 inputField.selectText(nil)
             }
         }
@@ -198,8 +198,8 @@ enum UserInputHelper {
                     }
                 }
 
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    tempWindow.makeFirstResponder(inputField)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                    alert.window.makeFirstResponder(inputField)
                     inputField.selectText(nil)
                 }
             }
